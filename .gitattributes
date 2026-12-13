@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.png binary
+*.bin binary
+nature/License_Standard.txt -text
+docs/index.html linguist-generated=true
+grove-data.js linguist-generated=true

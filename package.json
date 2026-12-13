@@ -1,0 +1,15 @@
+{
+  "name": "the-island-line",
+  "version": "17.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "An interactive 3D journey around a summer island by rail, from the first whale breach to a starlit ride home.",
+  "scripts": {
+    "build": "node build.cjs",
+    "check": "node build.cjs --check"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "three": "0.183.2"
+  }
+}

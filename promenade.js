@@ -1,0 +1,194 @@
+// Coastal loop. The train kilometrage s is only a map coordinate; the two
+// cars each integrate their own 3D lane and run on actual metres travelled.
+function driveZ(s){
+ return 22.6+3.89*exp(23*(cos((s-20)/RAD)-1))
+}
+function driveY(s){
+ const a=s/RAD;
+ return 3.63+.35*sin(2*a+.142)+.21*cos(3*a-.24)+.11*sin(6*a)-.51*exp(19*(cos((s-20)/RAD)-1))
+}
+function lanePoint(s,offset=0,lift=0){return point(s,driveY(s)+lift,driveZ(s)+offset)}
+const tailGlass=new THREE.MeshLambertMaterial({color:0xc5282b,emissive:0xff200e,emissiveIntensity:0});
+function ringRoad(scene,cars){
+ const paint=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+ paint.onBeforeCompile=shader=>{
+   shader.uniforms.night=nightUniform;
+   shader.uniforms.van={value:cars[0].beam};shader.uniforms.sedan={value:cars[1].beam};
+   shader.vertexShader='varying vec3 onRoad;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n onRoad=position;');
+   shader.fragmentShader=`varying vec3 onRoad;
+    uniform float night;
+    uniform vec4 van,sedan;
+    vec3 lamp(vec4 car){
+      vec2 p=onRoad.xz-car.xy;
+      float x=dot(p,car.zw),z=dot(p,vec2(-car.w,car.z));
+      float spread=max(.05,.432+x*.165);
+      float br=exp(-pow(abs(abs(z)-.58)/spread,2.))*smoothstep(1.88,3.08,x)*(1.-smoothstep(3.,9.7,x));
+      float tail=exp(-3.*abs(x+2.27)-6.*abs(abs(z)-.56));
+      return vec3(.61,.428,.193)*br+vec3(.47,.026,.013)*tail;
+    }
+    `+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+     #include <emissivemap_fragment>
+     totalEmissiveRadiance+=night*(lamp(van)+lamp(sedan));`);
+ };
+ const b=new El(),size=960;
+ function strip(s,e,z1,z2,col,h=0){
+   const v=(s,z)=>lanePoint(s,z,h).toArray();
+   b.quad(v(s,z1),v(s,z2),v(e,z2),v(e,z1),col,paint)
+ }
+ for(let k=0;k<size;k++){
+   const s=LEN*k/size,e=LEN*(k+1)/size;
+   strip(s,e,-3.35,3.35,0x58626b);
+   for(const sign of [-1,1]){
+     strip(s,e,sign*3.35,sign*3.6,0xaea89b,-.012);
+     strip(s,e,sign*3.16,sign*3.27,0xf3ead0,.012)
+   }
+   const crossing=[331,349,601,619].some(x=>abs(s-x)<1.98);
+   if(crossing){
+     for(let i=-4;i<=4;i++)strip(s,e,i*.641-.188,i*.641+.188,0xe6e1cd,.013)
+   }else if(k%9<4&&k<size-6)strip(s,e,-.064,.064,0xffdda0,.012);
+   if(k%120===119){
+      const group=b.finish(scene,'Shore drive');group.children[0].receiveShadow=true
+   }
+ }
+}
+function bodywork(scene,van){
+ const white=0xfff5d7,green=0x26a68b,red=0xf05d49,black=0x253644,tyre=0x232533,silver=0xb3c5c8;
+ const color=van?green:red,top=van?white:0xff7755,glass=0x224554,glint=0x486b7b;
+ const glazing=new THREE.MeshPhongMaterial({color:0x3183a3,side:ge,transparent:true,depthWrite:false,opacity:.12,specular:0x87ecfb,shininess:61});
+ glazing.onBeforeCompile=shader=>{
+   shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+    if(length(vViewPosition)>2.53){
+       diffuseColor.a=.575;
+       outgoingLight+=vec3(.011,.029,.045);
+    }else diffuseColor.a=.058;
+    #include <opaque_fragment>`)
+ };
+ const b=new El(),half=van?2.08:2.156,w=van?.882:.864;
+ const body=new THREE.Group();body.name=van?'Seafoam • van':'Coral • sedan';scene.add(body);
+ // Rounded rings, glass and solid posts follow the same tapered cabin loft.
+ function ring(x0,x1,y,w,r){
+   const pts=[];
+   for(let j=0;j<4;j++)for(let i=0;i<=4;i++){
+     const a=(j+i/4)*PI/2;
+     pts.push([(j===1||j===2?x0+r:x1-r)+r*cos(a),y,(j<=1?w-r:-w+r)+r*sin(a)])
+   }
+   return pts
+ }
+ let prev=null;
+ function loft(x0,x1,y,w,r,c,windows=false){
+   const q=ring(x0,x1,y,w,r);
+   if(prev)for(let i=0;i<q.length;i++){
+    const j=(i+1)%q.length;
+    if(windows&&[4,9,14,19].includes(i)){
+       b.quad(prev[i],q[i],q[j],prev[j],0xffffff,glazing);continue
+    }
+    b.quad(prev[i],q[i],q[j],prev[j],windows?([4,14].includes(i)?glass:[9,19].includes(i)?glint:c):c)
+   }
+   prev=q
+ }
+ loft(-half+.075,half-.06,.244,w-.077,.223,black);
+ loft(-half,half,.405,w,.264,van?0x227a72:0xb3312d);
+ loft(-half,half,.75,w,.255,color);
+ loft(-half+.052,half-.065,.845,w-.019,.225,color);
+ b.quad([-half+.105,.846,-w+.14],[-half+.105,.846,w-.14],[half-.118,.846,w-.14],[half-.118,.846,-w+.14],color);
+ const a=van?-2.015:-1.55,d=van?1.941:1.216,r=van?2.012:1.62;
+ loft(a,d,.902,w-.041,.169,top);
+ loft(a+.055,d-.06,.921,w-.059,.121,top);
+ loft(a+(van?.11:.566),d-(van?.325:.606),r-.156,w-.155,.107,top,true);
+ loft(a+(van?.16:.604),d-(van?.39:.678),r-.081,w-.197,.157,top);
+ loft(a+(van?.21:.659),d-(van?.434:.718),r,w-.268,.20,top);
+ for(let i=0;i<prev.length;i++){
+   const m=[(a+d)*.5,r+.023,0];b.quad(m,prev[(i+1)%prev.length],prev[i],m,top)
+ }
+ for(const sign of [-1,1]){
+   const z=sign*w;
+   for(const x of (van?[-.846,.57]:[-.115])){
+      b.rod([x,.92,z*.938],[x,r-.118,z*.824],.059,top);
+      b.box(x,.653,z,.018,.395,.016,black);
+      b.box(x+.215,.812,z,.189,.039,.036,silver)
+   }
+   b.box(-.61,.79,z,.191,.043,.039,silver);
+   b.box(0,.372,z,3.56,.071,.041,van?white:0x713740);
+   const mirror=van?1.689:.913;
+   b.rod([mirror,.934,z*.92],[mirror,1.04,z*1.093],.033,black);
+   b.box(mirror,1.073,z*1.117,.133,.117,.201,top);
+   b.box(mirror-.07,1.073,z*1.117,.009,.091,.167,silver);
+   const lx=half+.012;
+   if(van){
+    b.rod([lx-.053,.62,sign*.561],[lx+.016,.62,sign*.561],.147,white,18);
+    b.rod([lx+.017,.62,sign*.561],[lx+.029,.62,sign*.561],.104,white,18,.105,true,bulbs);
+    b.box(-lx,.617,sign*.59,.039,.305,.195,red,tailGlass)
+   }else{
+    b.box(lx,.674,sign*.511,.055,.139,.364,white,bulbs);
+    b.box(-lx,.654,sign*.486,.041,.124,.403,red,tailGlass)
+   }
+   b.box(half+.019,.505,.655*sign,.032,.052,.099,0xffae23);
+   b.box(half*sign,.364,0,.12,.131,1.479,van?white:silver);
+   b.box(sign*(half+.071),.411,0,.036,.16,.355,0xffdc72);
+   for(let j=0;j<4;j++)b.box(sign*(half+.092),.409,(j-1.5)*.062,.008,.049,.036,black)
+ }
+ for(let i=0;i<3;i++)b.box(half+.007,.539+i*.062,0,.025,.037,.559,black);
+ if(van){
+    for(const x of [-1.1,.745])b.box(x,r+.117,0,.088,.123,1.386,black);
+    b.belt(-.26,r+.157,0,2.911,.104,.545,.269,0xffb04c,6,true);
+    b.box(-.26,r+.271,0,2.799,.021,.063,white);
+    for(const x of [-1.1,.745])b.box(x,r+.218,0,.063,.129,.551,0x345058)
+ }else b.box(-1.86,.919,0,.213,.084,1.363,top);
+ cockpit(b,van);
+ const shell=b.finish(body,'Paintwork');
+ for(const m of shell.children)m.castShadow=!m.material.transparent;
+ const wheelR=van?.337:.311,wheelbase=van?2.64:2.736,axles=[];
+ for(const x of [-wheelbase/2,wheelbase/2]){
+   for(const sign of [-1,1]){
+     const v=(z,y=0,u=0)=>[u,y,z*sign];
+     b.rod(v(w-.197),v(w+.037),wheelR,tyre,24);
+     b.rod(v(w+.039),v(w+.043),wheelR*.664,silver,18);
+     b.rod(v(w+.043),v(w+.046),wheelR*.509,black,18);
+     for(let i=0;i<5;i++){
+       const a=TAU*i/5;
+       b.rod(v(w+.05),v(w+.05,.168*cos(a),.168*sin(a)),.027,white,5)
+     }
+     b.rod(v(w+.069),v(w+.072),.061,van?green:silver,14)
+   }
+   const axle=b.finish(body,'Wheel axle');axle.position.set(x,wheelR,0);axles.push(axle)
+ }
+ const shade=new THREE.Mesh(new THREE.PlaneGeometry(5.1,2.56),new THREE.MeshBasicMaterial({color:0x172332,map:pawShadow,transparent:true,depthWrite:false,opacity:.78}));
+ shade.rotation.x=-PI/2;shade.position.y=.038;body.add(shade);
+ const gain=1.076;
+ body.scale.setScalar(gain);
+ return {body,axles,wheelR:wheelR*gain,wheelbase:wheelbase*gain,beam:new THREE.Vector4(),name:body.name}
+}
+function driveLane(scene,van){
+ const obj=bodywork(scene,van),{body,axles,wheelR,beam}=obj;
+ const lane=van?-1.633:1.633,sign=van?1:-1,speed=van?11.2:8.6;
+ const n=LEN*4,dist=new Float64Array(n+1),path=s=>lanePoint(s,lane);
+ let prev=path(0);
+ for(let i=1;i<=n;i++){
+   const p=path(i/4);dist[i]=dist[i-1]+prev.distanceTo(p);prev=p
+ }
+ const length=dist[n],anchor=dist[420*4],heading=new V3(),up=new V3(),side=new V3(),M=new THREE.Matrix4();
+ function locationAt(g){
+   const arc=((anchor+sign*speed*(g-57.8))%length+length)%length;
+   let lo=0,hi=n;
+   while(hi-lo>1){const mid=(lo+hi)>>1;if(dist[mid]<=arc)lo=mid;else hi=mid}
+   return {arc,s:(lo+(arc-dist[lo])/(dist[hi]-dist[lo]))/4};
+ }
+ function motion(g){
+   const {arc,s}=locationAt(g);
+   const approach=locationAt(g+1.25).s;
+   body.position.copy(path(s));
+   heading.subVectors(path(s+.08),path(s-.08)).multiplyScalar(sign).normalize();
+   side.set(-heading.z,0,heading.x).normalize();up.crossVectors(side,heading);
+   body.quaternion.setFromRotationMatrix(M.makeBasis(heading,up,side));
+   beam.set(body.position.x,body.position.z,heading.x,heading.z);
+   const spin=-g*speed/wheelR;
+   for(const axle of axles)axle.rotation.z=spin%TAU;
+   return {name:obj.name,world:body.position.toArray(),heading:heading.toArray(),s,speed,arc,length,lane,spin,approach}
+ }
+ return {...obj,motion}
+}
+function traffic(scene){
+ const cars=[driveLane(scene,true),driveLane(scene,false)];
+ ringRoad(scene,cars);
+ const advance=g=>cars.map(c=>c.motion(g));advance.sedan=cars[1].body;return advance
+}
