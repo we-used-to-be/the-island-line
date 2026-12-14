@@ -11,7 +11,7 @@ const sources = [
   'assets', 'ocean', 'island', 'footpaths', 'scenery', 'transfer',
   'promenade', 'visibility', 'events', 'moon', 'details', 'animals',
   'locals', 'grove-data', 'plants', 'moments', 'packets', 'journal',
-  'film', 'controls'
+  'film', 'shore', 'postmark', 'shop-rain', 'visitor', 'weather', 'island-sound', 'controls'
 ];
 
 function renderPage() {

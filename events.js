@@ -206,10 +206,10 @@ function makeIsland(scene){
  scene.add(sky,water);scene.fog=new vs(0xbceaff,.0055);
  const cloud=vh(scene),birds=bg(scene),boats=Ag(scene);Sg(scene);
  const launch=mooring(scene),drive=traffic(scene),grass=makeTerrain(scene,uni),train=railway(scene),jump=whale(scene,uni),stop=station(scene,train);
- shore(scene);harbor(scene);grove(scene);heart(scene);streets(scene);garden.finish(scene);const falls=cascade(scene);uni.cover.value.flipY=false;uni.cover.value.needsUpdate=true;
+ shore(scene);const shoreWalk=buildShore(scene);harbor(scene);grove(scene);heart(scene);streets(scene);garden.finish(scene);const falls=cascade(scene);uni.cover.value.flipY=false;uni.cover.value.needsUpdate=true;
  const wind=summerScenes(scene),locals=islanders(scene);batchHarbor(scene);sightlines(scene);
  let state;const center=new V3(),yAxis=new V3(0,1,0);
- return {center,train,
+ return {center,train,shore:shoreWalk,locals:locals.state,travellers:()=>state.travellers,drivers:drive,
   meadow:grass.info,
   // Stretch only the far skirt of the existing mesh on the high pass.
   // Keep the near-water sample rate and the original non-film far plane.
@@ -226,24 +226,28 @@ function makeIsland(scene){
   },
   traffic(){return state?.traffic},
   info(){return {...state,locals:locals.state,passenger:scene.getObjectByName("Cat").parent.name,center:center.toArray(),cars:train.cars.map(({body})=>body.position.toArray())}},
-  animate(g,heldStars=0){
+  animate(g,heldStars=0,film=false,gate,postcard=false){
    uni.heldStars.value=heldStars;
-   const {t,d,door}=state=timeline(g);center.copy(point(d,4));state.traffic=drive(g);
+   const {t,d,door}=state=timeline(g);center.copy(point(d,4));state.traffic=drive.forecast(g);
    uni.sec.value=g;uni.travel.value=d;
-   locals.tick(g);wind(g);launch(g);falls(g);train.move(t,d,door,state.speed);jump(t);stop(g,state);birds(g);boats(g,d)
+   wind(g);launch(g);falls(g);train.move(t,d,door,state.speed);
+   locals.tick(g,state,train.cars[1].body,film);
+   state.traffic=drive(g,gate,locals.state,film||postcard);
+   jump(t);stop(g,state);birds(g);boats(g,d)
   },
   flightHeight(h){
     uni.overview.value=ss(h,37,211);scene.fog.density=mix(.0044,.00057,ss(h,18,214))
   },
-  camera(cam,eye,aim,v,g,A,p,W,yaw,pitch,zoom,pan,islandSeat=false,postcard=false){
+  camera(cam,eye,aim,v,g,A,p,W,yaw,pitch,zoom,pan,islandSeat=false,postcard=false,rideLane=1){
    state.cameraMode=["trail","cabin","cinema","flight","train","car"][v];state.orbitAngle=null;
    const {d,t,tau}=state,angle=-d/RAD;
    const world=v=>v.applyAxisAngle(yAxis,angle).add(point(d));
    uni.overview.value=0;let fov=42;scene.fog.density=.0055;
    if(v===4||v===5){
-    const cab=v===4,car=cab?train.cars[1].body:drive.sedan;
+    const cab=v===4,car=cab?train.cars[1].body:rideLane===0?drive.van:drive.sedan;
     const h=yaw+(cab?.041:-.045),tilt=pitch-(cab?.111:.102);
     if(cab)eye.set(6.902,6.753,.023);
+    else if(rideLane===0)eye.set(1.055,1.443,.134);
     else eye.set(.034,1.253,.134);
     aim.copy(eye).add(new V3(cos(h),Math.tan(tilt),sin(h)));
     car.localToWorld(eye);car.localToWorld(aim);

@@ -568,10 +568,22 @@ function journeyBook(api){
  shelf.onclick=e=>{if(e.target===shelf)shelf.close()};
  Re('journalClose').onclick=()=>shelf.close();folio.onclick=open;
  back.onclick=()=>{api.resume();reset()};
- return {place:()=>locations[chapter()][0],open,tick,reset,captured,manage(){if(!showing?.full||list(showing.n).length<limit)return false;showRoll(showing.n,true);return true},canLeave(){
+ // Postcards borrow the book's own light index. Never persist a photo URL,
+ // duplicate an original or substitute a different cover when a roll changes.
+ const ref=row=>'shot:'+row.index+':'+row.id;
+ async function letterPhotos(key,thumb=false){
+   await ready;await ingest;
+   const rows=locations.flatMap((entry,n)=>list(n));
+   if(!key)return rows.map(row=>({key:ref(row),name:locations[row.index][0],moment:row.moment}));
+   const row=rows.find(r=>ref(r)===key),file=await fetchRow(row);
+   if(!file)return null;
+   const decode=b=>/^image\/(png|jpeg|webp)$/i.test(b?.type)?asImage(b).catch(()=>null):null;
+   const image=thumb&&file.thumb&&file.thumb!==file.raw?await decode(file.thumb):null;
+   return {image:image||await decode(file.raw),volatile:!!row.raw}
+ }
+ return {letterPhotos,place:()=>locations[chapter()][0],open,tick,reset,captured,manage(){if(!showing?.full||list(showing.n).length<limit)return false;showRoll(showing.n,true);return true},canLeave(){
    if(!showing||!Re('collection').disabled||showing.warned)return true;
    showing.warned=true;Re('photoClose').textContent='确认关闭';
    Re('registered').textContent='仍在处理，关闭可能无法保留';return false
  },hide(){showing=null;Re('collection').disabled=false},get visible(){return shelf.open},get info(){return {slot:chapter(),count:count(),sizes:locations.map((_,i)=>list(i).length),volatile:hasTemp(),stamp,travel,sessionOnly,pending,visit:api.visiting()}}}
 }
-

@@ -30,7 +30,7 @@
       }
     }
     let r = t.createBufferSource(),clack=t.createBufferSource();clack.buffer=percussion;clack.loop=true;clack.connect(level);clack.start();
-    const cue=seasideAudio(t,e);return r.buffer = s, r.loop = true, r.connect(e), r.start(), { cue,ac: t, speed(a){level.gain.setTargetAtTime(a,t.currentTime,.12);clack.playbackRate.setTargetAtTime(.29+.71*a,t.currentTime,.16)},volume(a) {
+    const cue=seasideAudio(t,e),mixIn=islandSound(t,e,level,clack);return r.buffer = s, r.loop = true, r.connect(mixIn.sea), r.start(), { cue,ac: t, listen:mixIn.listen,volume(a) {
       e.gain.setTargetAtTime(a, t.currentTime, 0.16);
     } };
   }
@@ -168,7 +168,7 @@ function pilotController(){
  const inputs=()=>easy?[rotation.x,rotation.y,0,Number(rise.id!==null)-Number(sink.id!==null),0]:
                         [translation.x,translation.y,rotation.x,rotation.y,0];
  function clear(){
-    translation.reset();rotation.reset();rise.reset();sink.reset();
+    translation.reset();rotation.reset();rise.reset();sink.reset();visitor.clear();
     ht.clear();
     for(const id of st.keys())if(hn.hasPointerCapture(id))hn.releasePointerCapture(id);
     st.clear()
@@ -260,7 +260,38 @@ function pilotController(){
  Re('home').onclick=()=>{if(mode())J(3,false)};
  return {snapshot:()=>({pos:eye.clone(),yaw,pitch}),restore(f){eye.copy(f.pos);yaw=f.yaw;pitch=f.pitch;guard()},launch,clear,tick,shoot,move,eye,get inputs(){return inputs()},get easy(){return easy},padLabel,change,get heading(){return yaw+w},get pitch(){return pitch+T},get floor(){return floor(eye)}}
 }
+function touristAction(){
+  if(v!==6||film||!panel.hidden||book.visible||album.open||Tl.inert)return;
+  const result=visitor.action(g,w);
+  if(result){
+    if(result==='move')Qt();else b=true;
+    drone.clear();Jt();
+    if(result==='move'&&!visitor.busy&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      hn.animate?.([{opacity:.35},{opacity:1}],{duration:290,easing:'ease-out'})
+  }
+}
+postbox(a);
+const mail=railwayPost({
+  qa:Ah,photos:(...args)=>book.letterPhotos(...args),visiting:()=>!!returning||!!film,toast:Xs,before:beforeBook,after:afterBook,busy:Jt,
+  deliver:(...args)=>deliver(...args)
+});
+const visitor=islandVisitor(route,touristAction,mail,()=>!!returning,()=>p);
 const drone=pilotController();
+const shopRain=buildShopRain(a);
+let weather;
+function prepareWeather(){
+  weather=islandWeather({
+    scene:a,refresh:()=>{b=true},
+    getSky:()=>({mode:cycle?'auto':targetNight?'night':targetDusk?'sunset':'day',seed:skySeed}),
+    setSky:mode=>skyMode(+(mode==='night'),+(mode==='sunset'),mode==='auto')
+  })
+}
+function draw(dt){
+  commitSize();Nt();light(phase,g,route.center,dusk);route.finish(o);
+  weather.update({g,dt,now:performance.now(),camera:o,film:!!film||postcard,paused:p,quality:config.quality,night:phase,view:v,sheltered:v===6&&visitor.sheltered,hidden:Tl.inert});
+  shopRain.update({g,dt,rain:weather.state.rain,night:phase,dusk,quality:config.quality,film:!!film,postcard,camera:o});
+  r.render(a,o)
+}
     const gear=Re('settings'),panel=Re('settingsPanel'),display=Re('fpsValue'),meter=Re('rateNote');
     const config={quality:'auto',cap:60,meter:'off',pilot:'easy',scale:'100',shadow:'on',meadow:'normal',surface:'natural'};
     const storeKey='beyond.the.blue.display.v6';
@@ -410,9 +441,10 @@ const drone=pilotController();
     }
     function seekFilm(t=0,playing=false,clean=true){
       if(t===null){endFilm(false);return}
-      if(album.open||book.visible||!Number.isFinite(t))return;
+      if(mail.open||album.open||book.visible||!Number.isFinite(t))return;
       if(!film){
         drone.clear();if(!panel.hidden)showPanel(false);
+        visitor.cancel(false);
         film={start:performance.now(),ride:{g,p,v,phase,dusk,N,Ft,lastTune,qt,y,framed,hidden:Tl.inert},time:0};
         document.body.classList.add('screening');
         Tl.inert=true;document.activeElement?.blur?.();
@@ -432,7 +464,7 @@ const drone=pilotController();
       document.body.classList.remove('screening');
       drone.clear();({g,p,v,phase,dusk,N,Ft,y,framed}=ride);
       lastTune=qt-(ride.qt-ride.lastTune);Tl.inert=ride.hidden;
-      Cl('audio',y,y?'关闭环境声':'开启海浪和铁轨声','M');
+      Cl('audio',y,y?'关闭环境声':'开启环境声','M');
       fromTime+=performance.now()-start;Vt=0;seeking=true;b=true;
       ct();lampUI();resetStats();Jt();Ch();
       if(fade)ripple()
@@ -471,7 +503,13 @@ const drone=pilotController();
 
     function Nt(){
       const pose=film&&shotAt(W);
-      nightUniform.value=phase;sunsetUniform.value=dusk;route.animate(g,pose?.heldStars);
+      nightUniform.value=phase;sunsetUniform.value=dusk;route.animate(g,pose?.heldStars,!!film,visitor.crossing(),postcard);
+      if(!film&&visitor.serviceCar()&&v===6){
+        Qt();drone.clear();Jt();Re('toast').classList.remove('show');
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+          hn.animate?.([{opacity:.25},{opacity:1}],{duration:310,easing:'ease-out'})
+      }
+      if(v===6&&!film&&visitor.accept(g,w)){Qt();drone.clear()}
       const depthNear=pose?.near??.1;
       if(o.near!==depthNear){o.near=depthNear;o.updateProjectionMatrix()}
       if(!film)route.longLens(o,0);
@@ -483,19 +521,23 @@ const drone=pilotController();
         U.fromArray(inspection.eye);z.fromArray(inspection.aim);
         o.position.copy(U);o.lookAt(z);o.fov=inspection.fov;
         o.updateProjectionMatrix();o.updateMatrixWorld();route.flightHeight(U.y)
+      }else if(v===6){
+        visitor.shoot(o,U,z,g,w,T,I,C);
+        if(visitor.car!==null)route.camera(o,U,z,5,g,A,C,W,w,T,I,_,false,postcard,visitor.car);
+        route.flightHeight(U.y)
       }else if(v===3){drone.shoot();route.flightHeight(U.y)}else route.camera(o,U,z,v,g,A,C,W,w,T,I,_,islandSeat,postcard);
       if(y){
-        m.speed(v===5?0:timeline(g).speed/10);
+        m.listen(U,route,g,v,visitor,!!film,postcard);
         m.cue(g,!p&&!document.hidden,U,route.traffic())
       }
-      l.target.position.copy(route.center);
+      l.target.position.copy(!film&&v===6?U:route.center);
       l.position.set(-.48,.63,-.61).normalize().multiplyScalar(76).add(l.target.position);
       l.target.updateMatrixWorld();
     }
     function Jt() {
-      const on=y&&!p&&!album.open&&!book.visible&&!document.hidden;
+      const on=y&&!p&&!mail.open&&!album.open&&!book.visible&&!document.hidden;
       m?.cue.anchor(g,route.traffic(),!on);
-      m?.volume(on ? v === 1||v===4 ? 0.68 : v===5?.26:.47 : 0);
+      m?.volume(on ? v === 1||v===4 ? 0.68 : (v===5||v===6&&visitor.car!==null) ? .26 : .47 : 0);
     }
 
     const album=Re('album'),frameSwitch=Re('photoFrame'),save=Re('photoSave'),print=Re('print');
@@ -535,15 +577,16 @@ const drone=pilotController();
       },'image/png')
     }
     Re('photo').onclick=()=>{
-      if(album.open||book.visible)return;
+      if(mail.open||album.open||book.visible)return;
       if(!panel.hidden)showPanel(false);
       drone.clear();startedAt=performance.now();
       // Submit and copy during this same task, before the compositing step
       // discards the WebGL backbuffer. DOM controls never enter the print.
-      commitSize();Nt();light(phase,g,route.center,dusk);route.finish(o);r.render(a,o);
+      draw(0);
       card.width=hn.width;card.height=hn.height;
       card.getContext('2d',{alpha:false}).drawImage(hn,0,0);
-      const disp=phase>.5?'星夜':dusk>.5?'夕照':'晴昼';
+      const sky=weather.state.kind;
+      const disp=sky==='rain'?'阵雨':phase>.5?'星夜':dusk>.5?'夕照':'晴昼';
       const {d:km,station}=timeline(g);
       place=(v===3?'沿线 · ':'')+book.place()+' · '+disp;
       moment='LAP '+String(Math.floor(g/110)+1).padStart(2,'0')+'   /   '+String(Math.floor(g/60)).padStart(2,'0')+':'+String(Math.floor(g%60)).padStart(2,'0')+'.'+Math.floor(g*10+1e-7)%10;
@@ -574,20 +617,20 @@ const drone=pilotController();
       Vt=0;b=true;drone.clear();resetStats();Jt();Ch()
     }
     function takeTrip(t,view){
-      if(!returning)returning={g,p,v,w,T,I,islandSeat,pan:_.clone(),A,flight:drone.snapshot(),shiftLight,cycle,targetDusk,targetNight,phase,dusk,initial,previous,elapsed:archiveAt-fromTime};
+      if(!returning)returning={g,p,v,w,T,I,islandSeat,pan:_.clone(),A,flight:drone.snapshot(),tourist:visitor.snapshot(),shiftLight,cycle,targetDusk,targetNight,phase,dusk,initial,previous,elapsed:archiveAt-fromTime};
       postcard=false;g=t;A=g;if(cycle){[phase,dusk]=skyAt(t,true);initial=phase;previous=dusk;shiftLight=false;fromTime=-2000;lampUI()}J(view,false);postcard=true;et(true);Vt=0;b=true
     }
     function finishTrip(){
       if(!returning)return;
       const keep=returning;returning=null;g=keep.g;A=keep.A;
       islandSeat=keep.islandSeat;J(keep.v,false);w=keep.w;T=keep.T;I=keep.I;_.copy(keep.pan);
-      drone.restore(keep.flight);
+      drone.restore(keep.flight);visitor.restore(keep.tourist);
       ({shiftLight,cycle,targetDusk,targetNight,phase,dusk,initial,previous}=keep);
       fromTime=performance.now()-keep.elapsed;lampUI();
       et(keep.p);Vt=0;b=true
     }
     const book=journeyBook({
-      deliver,time:()=>g,visiting:()=>!!returning,hidden:()=>Tl.inert,before:beforeBook,busy:Jt,after:afterBook,go:takeTrip,resume:finishTrip,
+      deliver,time:()=>v===6&&!film?visitor.photoTime(g):g,visiting:()=>!!returning,hidden:()=>Tl.inert,before:beforeBook,busy:Jt,after:afterBook,go:takeTrip,resume:finishTrip,
       open(image,row){
         drone.clear();startedAt=performance.now();
         card.width=image.width;card.height=image.height;card.getContext('2d',{alpha:false}).drawImage(image,0,0);
@@ -616,9 +659,13 @@ function Qt() {
     }
     function J(Q, it = true) {
       leavePostcard();
+      visitor.cancel();
       if(!panel.hidden)showPanel(false);drone.clear();v=Q;Qt();document.body.classList.toggle("flying",v===3);
+      document.body.classList.toggle('touring',v===6);
+      if(v===6&&visitor.enter(g,false)&&innerWidth<innerHeight)w=.27;
       seatLabel();if(v===3)drone.launch();
        v === 2 && it && (A = 0), document.activeElement.matches("button") && document.activeElement !== wl[Q] && document.activeElement.blur(), wl.forEach((wt, ut) => wt.setAttribute("aria-pressed", ut === Q)), Jt(), it && v === 3 ? Xs(matchMedia("(pointer:coarse)").matches ? drone.padLabel() : "WASD 飞行 · 拖动转向 · Q 降 E 升 · Shift 加速 · R 复位") : it && v === 1 ? Xs("拖动环顾 · 缩放远眺") : Re("toast").classList.remove("show");
+      if(it&&v===6&&visitor.car===null)Xs(touchDisplay.matches?'左杆漫步 · 拖动环顾 · 斑马线旁可搭车':'WASD 漫步 · E 互动 · 斑马线旁可搭车 · R 回站')
     }
     function et(Q) {
       if(!Q)leavePostcard();
@@ -629,6 +676,8 @@ function Qt() {
     }
     function Ut(Q, it) {
       let wt = 2.4 / Math.max(320, innerHeight);
+      if(v===6&&visitor.busy)return;
+      if(v===6&&visitor.car===null){w+=Q*wt;T=clamp(T-it*wt,-1.16,1.14);b=true;return}
       if(v===3){w+=Q*wt*.81;T=clamp(T-it*wt*.79,-1.528-(drone.pitch-T),1.43-(drone.pitch-T));b=true;return}
       (Q || it) && (w -= Q * wt, T += (v === 1 || v>=4 ? it : -it) * wt, v === 1 || v>=4 ? (w = Ve(w, -3.14159, 3.14159), T = Ve(T, -0.7, 0.65)) : (w = Ve(w, -0.88, 0.85), T = Ve(T, -0.8, 0.15)), b = true);
     }
@@ -639,7 +688,15 @@ function Qt() {
       if(v!==3 || !(Q||it||wt))return;
       drone.move(Q,it,wt,dt);_.copy(drone.eye);b=true;
     }
-    function se(Q) {
+    function se(Q,elapsed) {
+      if(visitor.busy){visitor.step(Q,ht,w,elapsed);b=true;return}
+      if(v===6&&visitor.car===null){
+        const turn=ht.has('ArrowRight')-ht.has('ArrowLeft'),tilt=ht.has('ArrowUp')-ht.has('ArrowDown');
+        if(turn||tilt){w+=turn*Q*1.78;T=clamp(T+tilt*Q*1.18,-1.16,1.14);b=true}
+        if(visitor.step(Q,ht,w,elapsed))b=true;
+        return
+      }
+      if(v!==6&&!p)visitor.leaveRoad(Q);
       if(v===3){drone.tick(Q);return}
       if (!ht.size || ![...ht].some((ut) => ut.startsWith("Arrow") || /^Key[WASDQE]$/.test(ut))) return;
       let it = Q * (ht.has("ShiftLeft") ? 85 : 32), wt = (ut, E) => Number(ht.has(ut)) - Number(ht.has(E));
@@ -647,7 +704,7 @@ function Qt() {
     }
     wl.forEach((Q, it) => Q.onclick = () => J(it)), Re("pause").onclick = () => et(!p), Re("audio").onclick = async () => {
       try {
-        m ?? (m = Og()), await m.ac.resume(), y = !y, Jt(), Cl("audio", y, y ? "关闭环境声" : "开启海浪和铁轨声", "M"), y && p && Xs("继续旅程时响起环境声");
+        m ?? (m = Og()), await m.ac.resume(), y = !y, Jt(), Cl("audio", y, y ? "关闭环境声" : "开启环境声", "M"), y && p && Xs("继续旅程时响起环境声");
       } catch {
         Xs("此浏览器不支持环境声");
       }
@@ -660,16 +717,20 @@ function Qt() {
         Xs("请在浏览器菜单中选择全屏");
       }
     }, document.addEventListener("fullscreenchange", () => Cl("full", !!document.fullscreenElement, document.fullscreenElement ? "退出全屏" : "全屏", "F")), window.addEventListener("keydown", (Q) => {
-      if(album.open||book.visible)return;
+      if(mail.open||album.open||book.visible)return;
       if(film||Q.code==='KeyV'){filmKeys(Q);return}
       if(Q.target===openFilm&&(Q.code==='Space'||Q.code==='Enter'))return;
       if(!Q.repeat&&Q.code==='KeyJ'&&!Q.ctrlKey&&!Q.altKey&&!Q.metaKey){Q.preventDefault();nt(false);book.open();return}
-      if([Re('pilotSwap'),Re('folio'),Re('resumeRide'),Re('seatSwap')].includes(Q.target)&&Q.code==='Space')return;
+      if([Re('walkAction'),Re('pilotSwap'),Re('folio'),Re('resumeRide'),Re('seatSwap')].includes(Q.target)&&Q.code==='Space')return;
       if((Q.target===Re('photo')||Q.target===Re('sunset'))&&Q.code==='Space')return;
       if(!panel.hidden&&Q.code==='Escape'){Q.preventDefault();showPanel(false,true);return}
       if(((Q.target instanceof Node&&panel.contains(Q.target))||Q.target===gear)&&['Space','Enter'].includes(Q.code))return;
       if(!panel.hidden&&/^(Arrow|Key[WASDQER])/.test(Q.code))return;
-      Q.ctrlKey || Q.metaKey || Q.altKey || ((Q.code === "Space" || Q.code.startsWith("Arrow")) && Q.preventDefault(), ht.add(Q.code), !Q.repeat && (/^Digit[1-6]$/.test(Q.code) ? J(Number(Q.code.at(-1)) - 1) : Q.code === "Space" ? et(!p) : Q.code === "KeyB" && v===1 ? Re("seatSwap").click() : Q.code === "KeyH" ? nt(!Tl.inert) : Q.code === "KeyR" ? J(v) : Q.code === "KeyF" && !Re("full").hidden ? Re("full").click() : Q.code === "KeyC" ? Re("cycle").click() : Q.code === "KeyL" ? Re("sunset").click() : Q.code === "KeyP" ? Re("photo").click() : Q.code === "KeyN" ? Re("night").click() : Q.code === "KeyM" ? Re("audio").click() : Q.code === "Escape" ? nt(false) : Q.code === "Equal" ? At(0.9) : Q.code === "Minus" && At(1.1)));
+      if(v===6&&!Q.repeat&&!Q.ctrlKey&&!Q.metaKey&&!Q.altKey){
+        if(Q.code==='KeyE'){touristAction();return}
+        if(Q.code==='KeyR'&&!visitor.aboard&&visitor.car===null&&!visitor.busy){drone.clear();visitor.enter(g,true);Qt();if(innerWidth<innerHeight)w=.27;return}
+      }
+      Q.ctrlKey || Q.metaKey || Q.altKey || ((Q.code === "Space" || Q.code.startsWith("Arrow")) && Q.preventDefault(), ht.add(Q.code), !Q.repeat && (/^Digit[1-7]$/.test(Q.code) ? J(Number(Q.code.at(-1)) - 1) : Q.code === "Space" ? et(!p) : Q.code === "KeyB" && v===1 ? Re("seatSwap").click() : Q.code === "KeyH" ? nt(!Tl.inert) : Q.code === "KeyR" ? J(v) : Q.code === "KeyF" && !Re("full").hidden ? Re("full").click() : Q.code === "KeyC" ? Re("cycle").click() : Q.code === "KeyL" ? Re("sunset").click() : Q.code === "KeyP" ? Re("photo").click() : Q.code === "KeyN" ? Re("night").click() : Q.code === "KeyM" ? Re("audio").click() : Q.code === "Escape" ? nt(false) : Q.code === "Equal" ? At(0.9) : Q.code === "Minus" && At(1.1)));
     }), window.addEventListener("keyup", (Q) => ht.delete(Q.code)), window.addEventListener("blur", () => {
       drone.clear();
     }), hn.oncontextmenu = (Q) => Q.preventDefault(), hn.addEventListener("wheel", (Q) => {
@@ -701,17 +762,17 @@ function Qt() {
       Q.preventDefault(), ae = true, Il("画面暂时中断，正在恢复…");
     }), hn.addEventListener("webglcontextrestored", () => {
       ae = false, b = true, Vt = 0, Rl.hidden = true, document.body.classList.remove("loading");
-    }), initOptions(), J(Ve(parseInt(qs.get("view"), 10) || 1, 1, 6) - 1, false), et(p), nt(qs.has("clean")), Ah && (window.blue = { channel:river,streamAt:streamBed,paths:{nodes:walks.nodes,edges:walks.edges,bridge:subway},
+    }), initOptions(), prepareWeather(), J(Ve(parseInt(qs.get("view"), 10) || 1, 1, 7) - 1, false), et(p), nt(qs.has("clean")), Ah && (window.blue = { channel:river,streamAt:streamBed,paths:{nodes:walks.nodes,edges:walks.edges,bridge:subway},
     seekFilm,filmPose,inspect(eye,aim,fov=44){inspection=eye?{eye:[...eye],aim:[...aim],fov}:null;b=true;nextDue=0},
     get state() {
-      return { t: g, cycle,sky:{...skyClock(g),postcard:cycle&&postcard},journal:book.info,night:phase,sunset:dusk, ...route.info(),film:film?{active:true,time:film.time,phase:film.pose.phase,duration:FILM_DURATION,g,doorX:film.pose.doorX}:{active:false},...(film?{cameraMode:'film'}:{}),seat:islandSeat?"island":"sea", ...(v===3?{cameraMode:"flight"}:{}),view: v, frames: qt, paused: p, audio: y,soundEvents:m?.cue.history||[], flight:v===3?{mode:config.pilot,heading:drone.heading,tilt:drone.pitch,groundLimit:drone.floor,inputs:drone.inputs}:null, yaw: w, pitch: T, zoom: I, pan: _.toArray(), eye: U.toArray(), aim: z.toArray(), fov: o.fov, draws: r.info.render.calls, triangles: r.info.render.triangles, quality: N, display:{...frameBudget,actualShadow:config.shadow==='on'?u.map?.width||0:0}, meadow:{...route.meadow}, settings:{...config},fps,pixels:[hn.width,hn.height] };
+      return { t: g, cycle,sky:{...skyClock(g),postcard:cycle&&postcard},journal:book.info,mail:mail.state,night:phase,sunset:dusk, ...route.info(),weather:weather.state,...(v===6?{cameraMode:'visitor',visitor:visitor.state}:{}),film:film?{active:true,time:film.time,phase:film.pose.phase,duration:FILM_DURATION,g,doorX:film.pose.doorX}:{active:false},...(film?{cameraMode:'film'}:{}),seat:islandSeat?"island":"sea", ...(v===3?{cameraMode:"flight"}:{}),view: v, frames: qt, paused: p, audio: y,soundEvents:m?.cue.history||[], flight:v===3?{mode:config.pilot,heading:drone.heading,tilt:drone.pitch,groundLimit:drone.floor,inputs:drone.inputs}:null, yaw: w, pitch: T, zoom: I, pan: _.toArray(), eye: U.toArray(), aim: z.toArray(), fov: o.fov, draws: r.info.render.calls, triangles: r.info.render.triangles, quality: N, display:{...frameBudget,actualShadow:config.shadow==='on'?u.map?.width||0:0}, meadow:{...route.meadow}, settings:{...config},fps,pixels:[hn.width,hn.height] };
     }, scene: a, camera: o, renderer: r, seek(Q) {
       if(film)endFilm(false);postcard=false;et(true), A = g = Q, b = true,seeking=true;
     } });
     if(Ah&&qs.has('film'))seekFilm(Number(qs.get('film')));
     function R(Q) {
       requestAnimationFrame(R);
-      if(ae||document.hidden||book.visible||album.open){Vt=0;nextDue=0;return}
+      if(ae||document.hidden||mail.open||book.visible||album.open){Vt=0;nextDue=0;return}
       const interval=config.cap?1000/config.cap:0;
       // Skip the GPU pass, not the journey time; keep cadence on 90/120/144 Hz displays.
       if(interval&&Q+.55<nextDue&&!seeking)return;
@@ -726,7 +787,7 @@ function Qt() {
         }
         if(film&&Math.floor(film.time)!==Math.floor(film.time-it))filmButtons()
       }else{
-      se(min(.1,it));
+      se(min(.1,it),it);
       if(!p){g+=it;A+=it}
       if(!p||b||shiftLight||(!cycle&&(phase!==targetNight||dusk!==targetDusk))){
         const [n,e]=cycle?skyAt(g,postcard):[targetNight,targetDusk],alpha=ss(Q-fromTime,0,940);
@@ -738,7 +799,7 @@ function Qt() {
       }
       }
       if(p&&!b)return;if(!film)book.tick(p||wasFilm?0:it);
-      commitSize();Nt();light(phase,g,route.center,dusk);route.finish(o);r.render(a,o);
+      draw(it);
       qt++;b=false;record(performance.now());
       if(!S){S=true;document.body.classList.remove("loading");Ch();Vt=0}
       if(!p&&!Ah&&config.quality==='auto'&&qt-lastTune>(touchDisplay.matches?24:8)){
@@ -774,4 +835,3 @@ function Qt() {
   } catch (i) {
     Il("画面初始化失败，请使用支持 WebGL 2 的新版浏览器。"), console.error(i);
   }
-
