@@ -2,10 +2,30 @@
 // All curved components belonging to the same joint share one vertex-coloured skin.
 const satin=new THREE.MeshPhongMaterial({vertexColors:true,side:ge,shininess:13,specular:0x140d0d});
 const obsidian=new THREE.MeshPhongMaterial({vertexColors:true,side:ge,shininess:57,specular:0x656660});
+// A passenger patch is a closed grid in the first axis and a strip in
+// the other. Preserve both ends and parity: sampling the mirrored half
+// explicitly also prevents uneven vertex choices at half-integer steps.
+function riderGrid(n,ratio,minSteps){
+ const count=min(n,max(minSteps,Math.round(n*ratio)));
+ const steps=min(n,count+((n-count)&1)),samples=[];
+ for(let i=0;i<=steps;i++)samples.push(i*2<=steps?Math.round(i*n/steps):n-samples[steps-i]);
+ return samples
+}
+function riderFaces(indices,base,n,m,ratio){
+ const cols=riderGrid(n,ratio,6),rows=riderGrid(m,ratio,4);
+ for(let j=1;j<rows.length;j++)for(let k=1;k<cols.length;k++){
+   const a=base+rows[j-1]*(n+1),b=base+rows[j]*(n+1),u=cols[k-1],v=cols[k];
+   indices.push(a+u,a+v,b+v,a+u,b+v,b+u)
+ }
+}
 class Tailor{
- constructor(){this.p=[];this.c=[];this.i=[]}
+ constructor(parts=null){this.p=[];this.c=[];this.i=[];this.parts=parts;if(parts)this.reduced=[[],[]]}
  surface(n,m,fn){
   const base=this.p.length/3;
+  if(this.parts){
+    riderFaces(this.reduced[0],base,n,m,.56);
+    riderFaces(this.reduced[1],base,n,m,.34)
+  }
   for(let j=0;j<=m;j++)for(let k=0;k<=n;k++){
    const [x,y,z,tone,gain=1]=fn(k/n,j/m),C=typeof tone==='number'?Eg(tone):tone;
    this.p.push(x,y,z);this.c.push(C.r*gain,C.g*gain,C.b*gain);
@@ -29,6 +49,17 @@ class Tailor{
  mount(parent,x=0,y=0,z=0,mat=satin){
   const g=Gs(this.p,this.i,this.c);g.computeVertexNormals();
   const mesh=new THREE.Mesh(g,mat);mesh.position.set(x,y,z);mesh.castShadow=true;parent.add(mesh);
+  if(this.parts){
+    const levels=[g];
+    for(const indices of this.reduced){
+      // Reuse the exact attributes, including the bending sleeve's normals.
+      // Its pose always recomputes those on the full-resolution grid.
+      const level=new THREE.BufferGeometry();
+      for(const key in g.attributes)level.setAttribute(key,g.attributes[key]);
+      levels.push(level.setIndex(indices))
+    }
+    this.parts.push({mesh,levels});this.reduced=[[],[]]
+  }
   this.p=[];this.c=[];this.i=[];return mesh
  }
 }
@@ -36,7 +67,7 @@ function pet(scene,k){
  const rabbit=k===0,cat=k===1,dog=k===2;
  const fur=[0xfff6e5,0x383749,0xe38535][k],cream=0xfff1d5,accent=[0xe84834,0x17958a,0x3160a8][k],fold=[0x972021,0x095960,0x132e72][k],nose=cat?0xbd6e63:dog?0x241a24:0xea8a87;
  const body=new THREE.Group(),chest=new THREE.Group();body.name=['Rabbit','Cat','Shiba'][k];scene.add(body);body.add(chest);
- const t=new Tailor(),ears=[],arms=[],feet=[],eyes=[],ink=0x351e24;
+ const parts=[],t=new Tailor(parts),ears=[],arms=[],feet=[],eyes=[],ink=0x351e24;
  const bell=(x,r)=>exp(-(x*x)/(r*r)),W=dog?.366:.355,H=rabbit?.308:.303,D=.303;
  function shape(th,y){
   const l=y/H,r=sqrt(max(0,1-l*l)),xx=sin(th)*r*W*(1+.086*bell(y+.088,.107)-.035*l),x=abs(xx),face=max(0,cos(th));
@@ -69,6 +100,18 @@ function pet(scene,k){
   return [...p,c,ao]
  });
  const head=t.mount(chest,0,.866,.031);
+ const center=new V3();let detail=0;
+ body.userData.riderDetail=(camera,focalPixels)=>{
+   center.setFromMatrixPosition(head.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+   // Protect nearby seats / station portraits even on a tiny framebuffer.
+   // Bound the head's angular diameter, allowing for depth and perspective.
+   const depth=abs(center.z)-.52;
+   const width=depth>0?.76*focalPixels/depth:Infinity;
+   const next=depth<13||width>40?0:width>20?1:2;
+   if(next===detail)return;
+   detail=next;
+   for(const part of parts)part.mesh.geometry=part.levels[next]
+ };
  for(const q of [-1,1]){
   const coords=surface(.145*q,.009);
   t.puff(0,0,0,.052,.066,.024,0x301a23);

@@ -48,6 +48,12 @@ npm run check
 
 将 `docs/` 作为站点根目录即可。使用 GitHub Pages 时，可在 **Settings → Pages** 中选择 **Deploy from a branch**，来源设为 `main` 的 `/docs`。提交更新时请一并包含构建后的页面和 `docs/.nojekyll`。
 
+## 提交检查与发版
+
+- 提交前运行 `node scripts/check-public-tree.cjs`、`npm audit --audit-level=high` 和 `npm run check`。检查脚本仅扫描已纳入 Git 的文件，请先将拟提交文件加入暂存区。它能发现常见凭证和误提交的配置文件，但不是完整的安全扫描。
+- 推送和 PR 会运行 **Verify public build**。如需阻止未通过校验的 PR 合入，可在仓库规则中将 `verify` 设为必需检查。Pages 继续从 `main /docs` 部署，不依赖 Release。
+- 合并后，在当前 `main` 提交上创建版本标签（格式 `vX.Y.Z`），然后在 **Actions → Prepare release draft** 选择 `main` 运行并输入该标签。流程会核对标签指向、重新验证构建，并附上可离线运行的 HTML 和 SHA-256 校验文件。它只创建草稿，由维护者检查后手动发布。首次发版也可在本地创建标签并推送，再运行工作流。
+
 ## 资源与许可
 
 本仓库公开源码供查阅，未为项目原创部分授予开源许可。第三方资源各自适用其原有许可，详见 [NOTICE.md](NOTICE.md)。

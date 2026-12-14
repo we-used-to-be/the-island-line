@@ -743,11 +743,27 @@ function Qt() {
       if(!S){S=true;document.body.classList.remove("loading");Ch();Vt=0}
       if(!p&&!Ah&&config.quality==='auto'&&qt-lastTune>(touchDisplay.matches?24:8)){
         const target=max(.042,interval*.00132);
-        Ft=it>target?min(Ft+1,29):it>0&&it<target*.86?max(Ft-1,-138):0;
-        // On a desktop, sustained overload should not leave the most
-        // expensive buffer active through the first 50 rendered frames.
-        if(Ft>=(touchDisplay.matches?28:12)&&N>.68||Ft<=-135&&N<1){
-          N=clamp(Ft>0?N*.83:N/.83,.68,1);lastTune=qt;Ft=0;ct()
+        if(touchDisplay.matches){
+          Ft=it>target?min(Ft+1,29):it>0&&it<target*.86?max(Ft-1,-138):0;
+          if(Ft>=28&&N>.68||Ft<=-135&&N<1){
+            N=clamp(Ft>0?N*.83:N/.83,.68,1);lastTune=qt;Ft=0;ct()
+          }
+        }else{
+          // A hybrid device may bring a fractional tier from coarse mode.
+          const tier=N<.755?.68:N<.915?.83:1;
+          if(tier!==N){
+            N=tier;Ft=0;lastTune=qt;ct()
+          }else{
+            // Do not bank smooth frames against a future overload. Retain
+            // the longer recovery window and the original resize cooldown.
+            if(it>target)Ft=N>.68?max(0,Ft)+1:min(0,Ft+1);
+            else if(it>0&&it<target*.86)Ft=max(N===1?0:-135,Ft-1);
+            else Ft=0;
+            if(Ft>=12||Ft<=-135){
+              N=Ft>0?(N===1?.83:.68):(N===.68?.83:1);
+              lastTune=qt;Ft=0;ct()
+            }
+          }
         }
       }
     }
