@@ -86,20 +86,59 @@ function sightlines(scene){
       if(used){data.clearUpdateRanges();data.addUpdateRange(0,used);data.needsUpdate=true}
    }
  }
+ // Only reduce paired cards from the pre-thinned shrub template.
+ // Whole pairs stay together and keep their original order, UVs and normals.
+ // Prioritize outer leaves, mixing in a stable spread of inner leaves.
+ const leafLevels=new WeakMap();
+ function shrubLevels(g){
+   if(leafLevels.has(g))return leafLevels.get(g);
+   const levels=[g],idx=g.index.array,p=g.attributes.position;
+   const cards=[],v=new V3(),ball=g.boundingSphere;
+   for(let j=0;j<idx.length;j+=6){
+     let radius=0;
+     for(let k=0;k<6;k++)
+       radius=max(radius,v.fromBufferAttribute(p,idx[j+k]).distanceTo(ball.center));
+     const spread=(j/6*.61803398875)%1;
+     cards.push({j,score:radius/ball.radius+.32*spread})
+   }
+   const order=cards.slice().sort((a,b)=>b.score-a.score);
+   order.forEach((card,i)=>card.rank=i/cards.length);
+   for(const fraction of [.80,.63,.44]){
+     const level=new THREE.BufferGeometry(),faces=[];
+     for(const key in g.attributes)level.setAttribute(key,g.attributes[key]);
+     for(const {rank,j} of cards)if(rank<fraction)
+       for(let k=0;k<6;k++)faces.push(idx[j+k]);
+     level.boundingSphere=ball.clone();
+     level.boundingBox=g.boundingBox.clone();
+     levels.push(level.setIndex(faces))
+   }
+   leafLevels.set(g,levels);
+   return levels
+ }
  function cluster(obj){
    const m=obj.instanceMatrix,c=obj.instanceColor,mm=m.array.slice(),cc=c.array.slice();
    if(Ah)obj.userData.auditInstances=mm;
    const tm=new THREE.Matrix4(),g=obj.geometry,tiles=[];
    if(!g.boundingBox)g.computeBoundingBox();
+   const levels=obj.name==='Quaternius • Bush_Common_Flowers • Leaves_NormalTree_C.png'
+     ?shrubLevels(g):null;
    for(let i=0;i<obj.count;i++){
      tm.fromArray(mm,i*16).premultiply(obj.matrixWorld);
-     tiles.push({box:g.boundingBox.clone().applyMatrix4(tm).expandByScalar(.13),index:i*16,rgb:i*3,active:true})
+     tiles.push({ball:levels?g.boundingSphere.clone().applyMatrix4(tm):null,box:g.boundingBox.clone().applyMatrix4(tm).expandByScalar(.13),index:i*16,rgb:i*3,active:true})
    }
    m.setUsage(THREE.DynamicDrawUsage);c.setUsage(THREE.DynamicDrawUsage);
-   return eye=>{
-     let dirty=false;
+   return (eye,view,focalPixels)=>{
+     let dirty=false,detail=3;
      for(const t of tiles){
        const active=frustum.intersectsBox(t.box)&&!blocked(t.box,eye);
+       // One draw for the whole batch. The largest visible member wins:
+       // protect nearby plants and respect zoom/drawing-buffer resolution.
+       if(active&&levels&&detail){
+         const {center:c,radius:r}=t.ball;
+         const near=-(view[2]*c.x+view[6]*c.y+view[10]*c.z+view[14])-r;
+         const span=2*r*focalPixels/near;
+         detail=min(detail,near<19||span>36?0:span>24?1:span>14?2:3)
+       }
        if(t.active!==active){t.active=active;dirty=true}
      }
      if(dirty){
@@ -112,14 +151,16 @@ function sightlines(scene){
        obj.count=used;
        if(used)m.needsUpdate=c.needsUpdate=true
      }
+     if(levels&&obj.count)obj.geometry=levels[detail];
      obj.visible=obj.count>0
    }
  }
  const limitLand=packets(scene.getObjectByName('Island terrain')),limitWater=packets(scene.getObjectByName('Crossing swells'),true);
  const limitRoots=packets(scene.getObjectByName('Woody basal stems').children[0]);
- const list=[],matrix=new THREE.Matrix4(),frustum=new THREE.Frustum();
+ const list=[],riders=[],matrix=new THREE.Matrix4(),frustum=new THREE.Frustum();
  scene.updateMatrixWorld(true);
  scene.traverse(obj=>{
+   if(obj.userData.riderDetail)riders.push(obj.userData.riderDetail);
    if(!obj.isMesh||obj.castShadow||!obj.visible)return;
    if(!/^(Shore drive|Rail •|Rainforest|Island ridge|Minato •|Sunshade beach|Coastal promenade|Quaternius •|Twin falls|Morinohama station|Naginoura station|Cape light)/.test(obj.name))return;
    const box=new THREE.Box3().setFromObject(obj).expandByScalar(.08);
@@ -137,12 +178,15 @@ function sightlines(scene){
    matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
    
    const eye=camera.position;
+   // Before either pass: main and shadow use the same passenger silhouette.
+   const focalPixels=.5*renderer.domElement.height*camera.projectionMatrix.elements[5];
+   for(const select of riders)select(camera,focalPixels);
    limitLand(eye);limitWater(eye);limitRoots(eye);
    for(const {obj,box,pieces,mid,refine} of list){
      obj.visible=frustum.intersectsBox(box)&&!blocked(box,eye);
      if(obj.visible&&pieces.length&&eye.y<26&&eye.distanceToSquared(mid)>78*78)
        obj.visible=pieces.some(b=>frustum.intersectsBox(b)&&!blocked(b,eye));
-     if(obj.visible&&refine)refine(eye)
+     if(obj.visible&&refine)refine(eye,camera.matrixWorldInverse.elements,focalPixels)
    }
  }
 }

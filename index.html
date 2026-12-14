@@ -99,6 +99,9 @@ nav{width:min(420px,100%)}nav button{flex:1;padding:2px 0;gap:4px}
 #settingsPanel .option>span{white-space:nowrap}
 #settingsPanel [role=group]{padding:3px;background:#001a2d5e;display:flex;flex:1;border-radius:13px;min-width:0}
 #settingsPanel .option button{min-height:36px;min-width:0;flex:1;padding:0 2px;gap:0;border-radius:10px;font-size:12px;letter-spacing:.03em}
+#settingsPanel .sourceLink{display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 12px;border:1px solid #dffaff70;border-radius:10px;color:inherit;text-decoration:none;font-size:12px;letter-spacing:.03em}
+#settingsPanel .sourceLink:hover{background:#dffaff24}
+#settingsPanel .sourceLink:focus-visible{outline:2px solid #f5fffe;outline-offset:2px}
 #settingsPanel .foot{font-size:11px;line-height:1.45;display:flex;justify-content:space-between;opacity:.77;padding-top:14px;font-variant-numeric:tabular-nums}
 .dark #settingsPanel{background:linear-gradient(145deg,#172b50ed,#0b1530ee)}
 .dark #settingsPanel [aria-pressed=true],.dark #settings[aria-expanded=true]{background:#ffe6ac;color:#142948}
@@ -430,6 +433,7 @@ nav{width:min(420px,100%)}nav button{flex:1;padding:2px 0;gap:4px}
    <button data-pilot="easy">简易</button><button data-pilot="mode2">熟练</button>
   </div></div><p id="pilotTip"></p>
   <div class="option"><span>环岛时光</span><button id="cycle" type="button" aria-pressed="true" title="环岛时光 · C">随车流转</button></div>
+  <div class="option"><span>关于海岛</span><a class="sourceLink" href="https://github.com/we-used-to-be/the-island-line" target="_blank" rel="noopener noreferrer">GitHub 源码 ↗</a></div>
   <div class="foot"><span id="rateNote">正在采样</span><span id="resolution"></span></div><div class="gpuInfo"><span>WebGL 2</span><span id="mapSize"></span></div>
 </section>
 
