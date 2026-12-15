@@ -111,7 +111,11 @@ function cascade(scene){
    const z=32+rng()*49,bed=streamBed(z),q=j%2?1:-1,s=bed.x+q*(bed.w*(.92+rng()*.48));
    const high=ground(s,z),h=max(.491,high-bed.y+1.42);
    const width=.92+rng()*1.46;
-   blob(rock,s,bed.y-.19,z,width*1.52,h+rng()*1.34,width,chunks[j%chunks.length],6)
+   // The lookout sits just above the water. Keep the shore rocks below
+   // eye level only where the pier faces the plunge pool.
+   const size=h+rng()*1.34;
+   const ridge=q>0&&z<38.6?min(size,1.02+.39*sin(j)):size;
+   blob(rock,s,bed.y-.19,z,width*1.52,ridge,width,chunks[j%chunks.length],6)
  }
  for(const [x,y,z,h] of [[-6,4,42,11],[5.9,4,43,12],[-7,15,55,11],[5.8,15,54,12]]){
    const bed=streamBed(z);
@@ -176,7 +180,41 @@ function cascade(scene){
  const water=new le(geo,mat);water.name='Twin falls • stream';scene.add(water);
  const foam=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),new THREE.MeshBasicMaterial({color:0xd8f9ff}),146);
  const tmp=new THREE.Object3D();foam.frustumCulled=false;scene.add(foam);
- return t=>{
+ // A shallow, curved fan above the lower plunge pool. Its ends disappear
+ // into the spray. Fixed world geometry gives the pier and passing drone
+ // different silhouettes and lets real rocks mask the sunlit droplets.
+ const arc=new THREE.PlaneGeometry(1,1,40,1),strip=arc.attributes.position,uvs=arc.attributes.uv;
+ const hub=point(558.46,5.84,39.72);
+ for(let i=0;i<strip.count;i++){
+   const t=.08+uvs.getX(i)*(PI-.16),r=3.69+1.61*(uvs.getY(i)-.5);
+   const p=point(558.46+1.84*r*cos(t),4.29+.91*r*sin(t),39.72+.82*cos(t*2)+.21*sin(t));
+   strip.setXYZ(i,p.x-hub.x,p.y-hub.y,p.z-hub.z)
+ }
+ const strength={value:0};
+ const tint=new he({side:ge,transparent:true,depthWrite:false,uniforms:{time,strength},
+  vertexShader:`
+   varying vec2 st;
+   void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
+  `,fragmentShader:`
+   varying vec2 st;
+   uniform float time,strength;
+   void main(){
+     float u=st.x,v=st.y;
+     float drift=sin(u*31.+.9*time+.82*sin(u*16.+1.3*time));
+     float veil=.72+.16*drift+.14*sin(13.*u-.63*time+v*1.9)+.07*cos(67.*u+time-v*2.);
+     float haze=smoothstep(.01,.23,u)*(1.-smoothstep(.76,.98,u))*veil;
+     float f=(v-.5)*1.74+.5;
+     vec3 hue=mix(vec3(.67,.47,1.),vec3(.30,.76,1.),smoothstep(.04,.27,f));
+     hue=mix(hue,vec3(.39,1.,.67),smoothstep(.25,.5,f));
+     hue=mix(hue,vec3(1.,.9,.38),smoothstep(.47,.70,f));
+     hue=mix(hue,vec3(1.,.47,.35),smoothstep(.68,.93,f));
+     float edge=1.-smoothstep(.155,.5,abs(v-.5));
+     float band=smoothstep(.15,.79,edge);
+     gl_FragColor=vec4(mix(vec3(.91,.97,1.),hue,band),strength*haze*edge);
+   }`});
+ tint.forceSinglePass=true;
+ const bow=new THREE.Mesh(arc,tint);bow.position.copy(hub);bow.name='Twin falls • spray bow';bow.visible=false;scene.add(bow);
+ const fall=t=>{
    time.value=t;
    foam.material.color.set(0xd8f9ff).lerp(Eg(0xffba96),sunsetUniform.value);
    for(let i=0;i<146;i++){
@@ -186,6 +224,13 @@ function cascade(scene){
    }
    foam.instanceMatrix.needsUpdate=true
  }
+ fall.mist=(camera,rain,screening)=>{
+   const d=camera.position.distanceTo(hub);
+   strength.value=screening?0:.72*band(d,2.6,6.2,23,42)*(1-ss(rain,.05,.63))*
+     (1-ss(nightUniform.value+.91*sunsetUniform.value,.08,.73));
+   bow.visible=strength.value>.002
+ };
+ return fall
 }
 
 // A short stone box culvert spans the channel. Its top follows the

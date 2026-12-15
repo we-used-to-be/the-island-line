@@ -64,3 +64,60 @@ function nightRig(scene,train,ambient,key,fill){
   scene.fog.density*=1-.28*n;
  }
 }
+
+// A world-facing meteor, optically at infinity like the night sky. A
+// single tapered ribbon exists in a draw only for a short clear-night
+// interval. It lives on a different clock from the whale constellation.
+function buildMeteor(scene){
+ const geom=new THREE.PlaneGeometry(1,1);
+ geom.translate(.5,0,0);
+ const material=new THREE.ShaderMaterial({
+   uniforms:{spark:{value:0}},
+   depthWrite:false,transparent:true,side:THREE.DoubleSide,forceSinglePass:true,blending:THREE.AdditiveBlending,
+   vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+   fragmentShader:
+     'varying vec2 st;uniform float spark;void main(){'+
+     'float x=st.x,y=abs(st.y-.5)*2.;'+
+     'float tip=smoothstep(.73,.99,x);'+
+     'float taper=mix(.16,.25,smoothstep(.0,.80,x))+.57*tip;'+
+     'float profile=(1.-smoothstep(.0,taper,y))*smoothstep(.0,.28,x)*(1.-smoothstep(.94,1.,x));'+
+     'float halo=(1.-smoothstep(.0,.92,y))*smoothstep(.14,.74,x)*(1.-smoothstep(.95,1.,x));float silk=profile*(.13+.48*x*x+.45*tip)+.19*halo;'+
+     'vec3 color=mix(vec3(.39,.69,.99),vec3(.98,.97,.78),tip*(1.-y));'+
+     'gl_FragColor = vec4(color,spark*silk);}'
+ });
+ const ribbon=new THREE.Mesh(geom,material);
+ ribbon.name='Meteor • Luminous Passage';
+ ribbon.visible=false;scene.add(ribbon);
+ const head=new V3(),base=new V3(),axis=new V3(),up=new V3(),normal=new V3(),basis=new THREE.Matrix4();
+ const span=1.46,dist=464;
+ function onSky(v,a,h){
+   return v.set(sin(a)*cos(h),sin(h),-cos(a)*cos(h)).multiplyScalar(dist)
+ }
+ return ({g,camera,night,rain,film,postcard})=>{
+   ribbon.visible=false;
+   if(film||postcard||night<.58||rain>=.10)return;
+   const slot=Math.floor(g/89),cycle=slot*89,
+     seed=((slot*137+7)%19+19)%19,phaseOffset=19.1+seed*.66;
+   let from=cycle+phaseOffset;
+   const railTime=((from%110)+110)%110;
+   if(railTime>93&&railTime<109)from+=18; // keep clear of the whale's star cue
+   const age=g-from;
+   if(age<=0||age>=span)return;
+   const t=age/span,lon=1.48+seed*.0138,alt=.345-.0042*seed;
+   const arc=.36*t,drop=.157*t;
+   const trail=min(t,.43+.13*t);
+   onSky(head,lon+arc,alt-drop);
+   onSky(base,lon+arc-.36*trail,alt-drop+.157*trail);
+   axis.subVectors(head,base);
+   const length=axis.length();axis.multiplyScalar(1/length);
+   normal.copy(base).negate().normalize();
+   up.crossVectors(normal,axis).normalize();
+   normal.crossVectors(axis,up);
+   ribbon.position.copy(base).add(camera.position);
+   ribbon.quaternion.setFromRotationMatrix(basis.makeBasis(axis,up,normal));
+   const fade=ss(age,0,.19)*(1-ss(age,.97,span));
+   ribbon.scale.set(length,2.74+.52*fade,1);
+   material.uniforms.spark.value=fade*ss(night,.58,.94)*(1-ss(rain,.008,.10))*.95;
+   ribbon.visible=true
+ }
+}
