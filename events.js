@@ -198,6 +198,49 @@ function station(scene,train){
  const bases=STOPS.map(stop=>platformAt(scene,stop));
  return passengers(scene,train,bases)
 }
+// One suspended, two-sided board over each platform. It reports the train's
+// phase, not permission to board: each door has its own passenger clearance.
+function platformBoards(scene,clock){
+ for(const [i,stop] of STOPS.entries()){
+   const lod=new THREE.LOD(),b=new El(),arc=stop.s+12.45;
+   const next=STOPS[1-i].label.replace(/ /g,'');
+   const ink=Sh(()=>{},512,128);
+   ink.transparent=false;ink.depthWrite=true;ink.side=THREE.FrontSide;
+   const frame=0x174955;
+   b.box(0,0,0,3.24,.793,.146,frame);
+   for(const dir of [-1,1]){
+     b.box(dir*1.19,.505,0,.06,.4,.069,frame);
+     const z=dir*.079,x=dir*1.574;
+     b.quad([-x,-.35,z],[x,-.35,z],[x,.35,z],[-x,.35,z],0xffffff,ink)
+   }
+   lod.name='Schedule • '+stop.id;
+   lod.position.copy(point(arc,7.82,5.48));lod.rotation.y=PI/2-arc/RAD;
+   lod.addLevel(b.finish(lod,'Departure board'),0);lod.addLevel(new THREE.Group(),48,.08);
+   scene.add(lod);
+   // No canvas work for a distant or out-of-frame board. The two faces
+   // share one map; upload only on a phase/second change, including seeks.
+   let last='';
+   ink.onBeforeRender=()=>{
+     const since=(clock().t-stop.arrival+LAP)%LAP;
+     const status=since<.6?'已到站':since<1.6?'开门中':since<3.42?'先下后上':
+       since<7.41?'乘降中':since<9?'即将关门':since<10?'关门中':
+       since<11?'即将发车':since<17?'已离站':
+       since>=LAP-6?'进站中':Math.ceil(LAP-since)+' 秒到站';
+     if(status===last)return;
+     lod.userData.status=last=status;
+     const c=ink.map.image.getContext('2d');
+     c.fillStyle='#103344';c.fillRect(0,0,512,128);
+     c.fillStyle=i?'#8de4ba':'#81dcde';c.fillRect(0,0,11,128);
+     c.textAlign='center';c.textBaseline='middle';
+     c.font='bold 28px sans-serif';c.fillText('下一站',117,28);
+     c.fillStyle='#fff8e1';c.font='bold 60px sans-serif';c.fillText(next,117,85,192);
+     c.fillStyle='#6e9491';c.fillRect(223,17,2,94);
+     c.fillStyle=since>=7.41&&since<11?'#ffac77':'#ffda73';
+     c.font='bold 59px sans-serif';c.fillText(status,367,67,253);
+     ink.map.needsUpdate=true
+   }
+ }
+}
 function makeIsland(scene){
  const uni={apron:{value:0},meadowScale:{value:1},soilQuality:{value:1},shortSky:{value:0},heldStars:{value:0},baleine:{value:starChart()},overview:{value:0},cover:{value:new THREE.CanvasTexture(imprint)},atlas:{value:vg()},sec:{value:0},travel:{value:0}};
  const sky=new le(new Es(1100,40,20),new he({uniforms:uni,vertexShader:vl,fragmentShader:yg,side:Ce,depthWrite:false}));
@@ -206,10 +249,12 @@ function makeIsland(scene){
  scene.add(sky,water);scene.fog=new vs(0xbceaff,.0055);
  const cloud=vh(scene),birds=bg(scene),boats=Ag(scene);Sg(scene);
  const launch=mooring(scene),drive=traffic(scene),grass=makeTerrain(scene,uni),train=railway(scene),jump=whale(scene,uni),stop=station(scene,train);
- shore(scene);harbor(scene);grove(scene);heart(scene);streets(scene);garden.finish(scene);const falls=cascade(scene);uni.cover.value.flipY=false;uni.cover.value.needsUpdate=true;
+ shore(scene);const shoreWalk=buildShore(scene);harbor(scene);grove(scene);heart(scene);streets(scene);garden.finish(scene);const falls=cascade(scene);uni.cover.value.flipY=false;uni.cover.value.needsUpdate=true;
  const wind=summerScenes(scene),locals=islanders(scene);batchHarbor(scene);sightlines(scene);
- let state;const center=new V3(),yAxis=new V3(0,1,0);
- return {center,train,
+ let state;
+ platformBoards(scene,()=>state);
+ const center=new V3(),yAxis=new V3(0,1,0);
+ return {center,train,shore:shoreWalk,mist:falls.mist,locals:locals.state,travellers:()=>state.travellers,drivers:drive,
   meadow:grass.info,
   // Stretch only the far skirt of the existing mesh on the high pass.
   // Keep the near-water sample rate and the original non-film far plane.
@@ -226,24 +271,28 @@ function makeIsland(scene){
   },
   traffic(){return state?.traffic},
   info(){return {...state,locals:locals.state,passenger:scene.getObjectByName("Cat").parent.name,center:center.toArray(),cars:train.cars.map(({body})=>body.position.toArray())}},
-  animate(g,heldStars=0){
+  animate(g,heldStars=0,film=false,gate,postcard=false,extension=0){
    uni.heldStars.value=heldStars;
-   const {t,d,door}=state=timeline(g);center.copy(point(d,4));state.traffic=drive(g);
+   const {t,d,door}=state=timeline(g);center.copy(point(d,4));state.traffic=drive.forecast(g);
    uni.sec.value=g;uni.travel.value=d;
-   locals.tick(g);wind(g);launch(g);falls(g);train.move(t,d,door,state.speed);jump(t);stop(g,state);birds(g);boats(g,d)
+   wind(g,extension);launch(g);falls(g);train.move(t,d,door,state.speed);
+   locals.tick(g,state,train.cars[1].body,film);
+   state.traffic=drive(g,gate,locals.state,film||postcard);
+   jump(t);stop(g,state);birds(g);boats(g,d)
   },
   flightHeight(h){
     uni.overview.value=ss(h,37,211);scene.fog.density=mix(.0044,.00057,ss(h,18,214))
   },
-  camera(cam,eye,aim,v,g,A,p,W,yaw,pitch,zoom,pan,islandSeat=false,postcard=false){
+  camera(cam,eye,aim,v,g,A,p,W,yaw,pitch,zoom,pan,islandSeat=false,postcard=false,rideLane=1){
    state.cameraMode=["trail","cabin","cinema","flight","train","car"][v];state.orbitAngle=null;
    const {d,t,tau}=state,angle=-d/RAD;
    const world=v=>v.applyAxisAngle(yAxis,angle).add(point(d));
    uni.overview.value=0;let fov=42;scene.fog.density=.0055;
    if(v===4||v===5){
-    const cab=v===4,car=cab?train.cars[1].body:drive.sedan;
+    const cab=v===4,car=cab?train.cars[1].body:rideLane===0?drive.van:drive.sedan;
     const h=yaw+(cab?.041:-.045),tilt=pitch-(cab?.111:.102);
     if(cab)eye.set(6.902,6.753,.023);
+    else if(rideLane===0)eye.set(1.055,1.443,.134);
     else eye.set(.034,1.253,.134);
     aim.copy(eye).add(new V3(cos(h),Math.tan(tilt),sin(h)));
     car.localToWorld(eye);car.localToWorld(aim);
@@ -374,6 +423,6 @@ function makeIsland(scene){
    }
    cam.position.copy(eye);cam.lookAt(aim);cam.fov=fov;cam.updateProjectionMatrix();cam.updateMatrixWorld()
   },
-  finish(camera){uni.shortSky.value=1-ss(camera.aspect,.54,1.37);sky.position.copy(camera.position);cloud.update(uni.sec.value,state.d,camera);grass(camera);locals.finish(camera)}
+  finish(camera){wind.finish(camera);uni.shortSky.value=1-ss(camera.aspect,.54,1.37);sky.position.copy(camera.position);cloud.update(uni.sec.value,state.d,camera);grass(camera);locals.finish(camera)}
  }
 }

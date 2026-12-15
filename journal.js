@@ -104,10 +104,11 @@ function journeyBook(api){
  const photoKey=(n,id)=>id==='legacy'?n:meta(n)+':'+id;
  const empty=()=>({rows:[],cover:null});
  const list=n=>heads.get(n)?.rows||[];
- let gallery=null,ingest=Promise.resolve();
+ let gallery=null,ingest=Promise.resolve(),lastPrint=null;
  function install(n,head){
    heads.set(n,head);
    const current=head.rows.find(x=>x.id===head.cover)||head.rows[0];
+   if(stored.get(n)?.id!==current?.id)lastPrint=null;
    if(current)stored.set(n,current);else stored.delete(n)
  }
  const lightRow=(n,row,id)=>({index:n,id,place:typeof row.place==='string'?row.place.slice(0,120):locations[n][0],moment:typeof row.moment==='string'?row.moment.slice(0,80):'明信片'});
@@ -288,7 +289,7 @@ function journeyBook(api){
      const past=travel;travel+=dt;
      if(past<2.8&&travel>=2.8&&!api.hidden())invite();
      if(!stamp&&travel>=110&&!pending){
-       stamp=true;put('lap',true);completion=true;invite()
+       stamp=true;lastPrint=null;put('lap',true);completion=true;invite()
      }
    }
  }
@@ -353,35 +354,78 @@ function journeyBook(api){
    api.deliver(poster,null);poster.removeAttribute('href');poster.setAttribute('aria-disabled','true');
    poster.textContent='生成海报中…'
  }
+ // Retain only the last completed PNG in this tab. Do not retain decoded
+ // photos, a full-size canvas or an object URL after closing the journal.
+ let printKey=null;
+ function signature(covers){
+   // New captures have immutable, per-section IDs. Legacy numeric slots
+   // can be overwritten by older versions, so don't cache those or failures.
+   if(blocked.size||covers.size!==count())return null;
+   const signature=[];
+   for(const i of locations.keys()){
+     const row=covers.get(i);
+     if(row?.id==='legacy')return null;
+     signature.push(row?[row.id,row.moment,row.raw.size,row.raw.type]:null)
+   }
+   return JSON.stringify([stamp,count(),signature])
+ }
+ function linkPoster(data){
+   const u=URL.createObjectURL(data);urls.set('poster',u);
+   poster.href=u;poster.textContent='保存旅行海报';poster.removeAttribute('aria-disabled');
+   api.deliver(poster,data,s=>Re('kept').textContent=s)
+ }
  function revise(delay=0){
    invalidate();
-   if(!stock||composing)return;
-   const i=revision,j=serial,tag=letter.value.trim(),frame=stock;
+   if(composing)return;
+   const i=revision,j=serial,tag=letter.value.trim();
+   const cached=lastPrint&&lastPrint.key===printKey?lastPrint:null;
+   if(cached?.tag===tag){linkPoster(cached.data);return}
+   if(!stock&&!cached)return;
    const current=()=>shelf.open&&i===revision&&j===serial&&tag===letter.value.trim();
    timerPrint=setTimeout(async()=>{
      if(!current())return;
-     const c=frame.getContext('2d');
-     c.fillStyle='#fff9ea';c.fillRect(61,1209,1070,99);
-     c.save();c.textAlign='left';c.fillStyle='#153f52';c.font='30px sans-serif';
-     c.fillText(tag||'寄自夏天的六张明信片',74,1272,1032);c.restore();
      try{
-       const data=await blob(frame);
+       // The first edit after a cache hit needs only the finished print.
+       // Further edits use its canvas until this opening ends.
+       if(!stock){
+         const image=await asImage(cached.data);
+         if(!current())return;
+         stock=printCanvas();
+         stock.getContext('2d').drawImage(image,0,0)
+       }
+       const c=stock.getContext('2d');
+       c.fillStyle='#fff9ea';c.fillRect(61,1209,1070,99);
+       c.save();c.textAlign='left';c.fillStyle='#153f52';c.font='30px sans-serif';
+       c.fillText(tag||'寄自夏天的六张明信片',74,1272,1032);c.restore();
+       const data=await blob(stock);
        if(!current())return;
-       const u=URL.createObjectURL(data);urls.set('poster',u);
-       poster.href=u;poster.textContent='保存旅行海报';poster.removeAttribute('aria-disabled');api.deliver(poster,data,s=>Re('kept').textContent=s)
-     }catch{if(current())poster.textContent='海报生成失败'}
+       if(printKey)lastPrint={key:printKey,tag,data};
+       linkPoster(data)
+     }catch{
+       if(!current())return;
+       lastPrint=null;
+       if(!stock)display();
+       else poster.textContent='海报生成失败'
+     }
    },delay)
  }
 
  function release(){
-   serial++;invalidate();stock=null;composing=false;
+   serial++;invalidate();stock=null;printKey=null;composing=false;
    for(const u of urls.values())URL.revokeObjectURL(u);
    urls.clear();poster.removeAttribute('href');poster.setAttribute('aria-disabled','true')
  }
- async function posterImage(ver,covers){
-   poster.textContent='生成海报中…';
+ function printCanvas(){
    const page=document.createElement('canvas');page.width=1800;page.height=1336;
-   const c=page.getContext('2d',{alpha:false});c.fillStyle='#fff9ea';c.fillRect(0,0,1800,1336);
+   page.getContext('2d',{alpha:false});return page
+ }
+ async function posterImage(ver,covers){
+   const key=signature(covers);
+   if(lastPrint&&lastPrint.key===key){printKey=key;revise();return}
+   lastPrint=null;
+   let complete=true;
+   poster.textContent='生成海报中…';
+   const page=printCanvas(),c=page.getContext('2d');c.fillStyle='#fff9ea';c.fillRect(0,0,1800,1336);
    const ink='#153f52',red='#b14d3a';
    const txt=(s,x,y,size,color=ink,family='sans-serif')=>{c.font=size+'px '+family;c.fillStyle=color;c.fillText(s,x,y)};
    for(let x=-25;x<1800;x+=68){
@@ -416,7 +460,7 @@ function journeyBook(api){
      c.fillStyle=['#d8eae3','#f7e7cf','#e3e7f1'][i%3];c.fillRect(x,y,w,h);
      let img;
      if(row){
-       try{img=await asImage(row.raw)}catch{if(ver===serial)Re('kept').textContent='封面读取失败，请更换照片'}
+       try{img=await asImage(row.raw)}catch{complete=false;if(ver===serial)Re('kept').textContent='封面读取失败，请更换照片'}
        if(ver!==serial)return
      }
      if(img){
@@ -430,7 +474,7 @@ function journeyBook(api){
    }
    c.strokeStyle='#92a8a9';c.setLineDash([8,10]);c.beginPath();c.moveTo(74,1193);c.lineTo(1725,1193);c.stroke();
    c.textAlign='right';txt('THE  ISLAND  LINE    •    01  —  06',1725,1272,23,red,'Georgia,serif');
-   if(ver===serial&&shelf.open){stock=page;revise(0)}
+   if(ver===serial&&shelf.open){stock=page;printKey=complete?key:null;revise(0)}
  }
  function refreshSelection(item){
    const i=gallery.n,rows=list(i),row=rows.find(r=>r.id===item);
@@ -568,10 +612,22 @@ function journeyBook(api){
  shelf.onclick=e=>{if(e.target===shelf)shelf.close()};
  Re('journalClose').onclick=()=>shelf.close();folio.onclick=open;
  back.onclick=()=>{api.resume();reset()};
- return {place:()=>locations[chapter()][0],open,tick,reset,captured,manage(){if(!showing?.full||list(showing.n).length<limit)return false;showRoll(showing.n,true);return true},canLeave(){
+ // Postcards borrow the book's own light index. Never persist a photo URL,
+ // duplicate an original or substitute a different cover when a roll changes.
+ const ref=row=>'shot:'+row.index+':'+row.id;
+ async function letterPhotos(key,thumb=false){
+   await ready;await ingest;
+   const rows=locations.flatMap((entry,n)=>list(n));
+   if(!key)return rows.map(row=>({key:ref(row),name:locations[row.index][0],moment:row.moment}));
+   const row=rows.find(r=>ref(r)===key),file=await fetchRow(row);
+   if(!file)return null;
+   const decode=b=>/^image\/(png|jpeg|webp)$/i.test(b?.type)?asImage(b).catch(()=>null):null;
+   const image=thumb&&file.thumb&&file.thumb!==file.raw?await decode(file.thumb):null;
+   return {image:image||await decode(file.raw),volatile:!!row.raw}
+ }
+ return {letterPhotos,place:()=>locations[chapter()][0],open,tick,reset,captured,manage(){if(!showing?.full||list(showing.n).length<limit)return false;showRoll(showing.n,true);return true},canLeave(){
    if(!showing||!Re('collection').disabled||showing.warned)return true;
    showing.warned=true;Re('photoClose').textContent='确认关闭';
    Re('registered').textContent='仍在处理，关闭可能无法保留';return false
  },hide(){showing=null;Re('collection').disabled=false},get visible(){return shelf.open},get info(){return {slot:chapter(),count:count(),sizes:locations.map((_,i)=>list(i).length),volatile:hasTemp(),stamp,travel,sessionOnly,pending,visit:api.visiting()}}}
 }
-

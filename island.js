@@ -247,7 +247,8 @@ function palm(b,x,y,z,h){
  }
 }
 function shore(scene){
- const b=new El();
+ const b=new El(),layout=[];
+ beachLayouts.set(scene,layout);
  for(let k=0;k<15;k++){
   const s=117+k*9;
   for(let j=0;j<(k%4===0 ? 0:k%3===0?1:2);j++){
@@ -259,9 +260,11 @@ function shore(scene){
     b.quad(v(a,0,2.74),v(a,.9,2.51),v(a+1,.9,2.51),v(a+1,0,2.74),tint);
     b.quad(v(a,.9,2.51),v(a,1.55,2.03),v(a+1,1.55,2.03),v(a+1,.9,2.51),tint);
    }
-   b.box(x+.22,y+.08,z+.37,.74,.05,1.93,c);
-   blob(b,x+1.86,y+1.19,z,.38,1.24,.11,0xffe595);
-   b.box(x+1.86,y+1.25,z+.11,.098,2.13,.042,c);
+   if(s+x>177&&s+x<237.5)setLounger(layout,b,s,x,z,c);
+   else b.box(x+.22,y+.08,z+.37,.74,.05,1.93,c);
+   const board=ground(s+x+1.86,z);
+   blob(b,x+1.86,board+1.15,z,.38,1.24,.11,0xffe595);
+   b.box(x+1.86,board+1.21,z+.11,.098,2.13,.042,c);
   }
   if(k%2===0){
     const dx=s===207?-1.88:0;

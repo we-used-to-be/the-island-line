@@ -193,9 +193,11 @@ const oceanFragment=Ml+swellField+`
    float undertow=smoothstep(3.2,4.14,time)*(1.-smoothstep(5.46,6.89,time))*(1.-smoothstep(1.66,5.8,pool));
    rgb*=1.-.25*undertow;
    white=max(white,undertow*(.14+bubbles*.53));
+   float beachBreak=0.,beachWave=0.;
    if(phase>110.&&phase<244.&&shore<10.&&shore>0.){
-     float lace=abs(sin(shore*1.264+.947*t+.84*a.b+noise2(p*.043)*1.54));
-     foam=max(foam,(1.-smoothstep(.01,.264,lace))*smoothstep(.34,.78,c.b+b.b*.26)*(1.-smoothstep(1.,9.,shore))*.76);
+     beachWave=abs(sin(shore*1.264+.947*t+.84*a.b+noise2(p*.043)*1.54));
+     beachBreak=(1.-smoothstep(.01,.264,beachWave))*smoothstep(.34,.78,c.b+b.b*.26)*(1.-smoothstep(1.,9.,shore))*.76;
+     foam=max(foam,beachBreak);
    }
    if(night>.04){
       float toward=pow(max(0.,dot(axis,normalize(vec2(.157,-1.)))),39.);
@@ -204,6 +206,19 @@ const oceanFragment=Ml+swellField+`
    }
    foam=max(foam,white);
    rgb=mix(rgb,mix(mix(vec3(.934,1.,1.),vec3(.507,.798,.878),night),vec3(1.,.831,.734),sunset),ramp(foam));
+   // Plankton lights up briefly in breaking foam on White Sands, not in still
+   // water or everywhere on the coast. The beach-breaker samples already exist.
+   if(night>.30 && phase>177. && phase<237. && shore>0. && shore<8.6 && r<96.){
+     float coastFade=smoothstep(177.,182.,phase)*(1.-smoothstep(232.,237.,phase));
+     float rangeFade=1.-smoothstep(43.,96.,r);
+     float dark=smoothstep(.30,.90,night)*coastFade*rangeFade;
+     float grains=smoothstep(.42,.75,.61*c.b+.35*a.a+.48*micro.x);
+     float colonies=smoothstep(.24,.64,.67*b.b+.33*a.b);
+     float wake=(1.-smoothstep(3.,8.6,shore))*colonies;
+     float flare=beachBreak*colonies*(.10+1.08*grains);
+     float trails=(1.-smoothstep(.08,.55,abs(beachWave-.64)))*wake*grains*grains;
+     rgb+=dark*(vec3(.009,.38,1.26)*flare+vec3(.012,.22,.74)*trails);
+   }
    // Only the tidal pass under the night constellation. Existing foam and
    // world-space ripples break the light; it never follows the screen.
    if(night>.015 && time>97. && time<107.){

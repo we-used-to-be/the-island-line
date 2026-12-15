@@ -87,6 +87,7 @@ function cutShore(s,z,h){
 }
 function walkingPlaces(scene){
  walks.paint();
+ pathSigns(scene);
  const b=new ArcBuilder(),blue=0x246268,wood=0xa96541,cap=0xead7ba,metal=0x2e6666;
  function bench(x,y,z,width){
    for(let k=0;k<4;k++)b.box(x,y+.45,z+(k-1.5)*.147,width,.078,.139,wood);
@@ -154,4 +155,87 @@ function walkingPlaces(scene){
    b.rod([x,bed+.856,-2.89],[x,1.311+.856,-11.95],.046,blue,6)
  }
  bend(b.finish(scene,'Beach passage • stairs and railings'),210);
+}
+
+// Walkable ground is not the painted path. Use contiguous patches of dry
+// terrain; keep narrow portals only where actual rails, steps or walls stand.
+// Coordinates are arc length along the track, then metres inland.
+function walkGround(s,z,dx){
+ const gate=abs(abs(dx)-9);
+ if(z<=19){
+   // Either station forecourt. The sloping stairs and their side rails
+   // occupy z=11.31..15.32; enter them only through the foot of each stair.
+   if(abs(dx)<12.8&&z>15.4)return z<=18.69||gate<1.52;
+   // Handrails at ±1.46 on the timber walk, ±1.58 up the subway stairs.
+   if(abs(s-210)<1.22&&z<=13.5)return true;
+   if(s<208.78||s>329||z>18.69)return false;
+   if(s<214.6)return z>=13.23&&z<15.91;
+   // Hedge rows either side of the lawn and benches at z=16.7.
+   if(s<293.6)return z>=8.21&&z<15.91;
+   if(s<300.4)return z>11.25&&z<15.91||abs(s-297)<1.72&&z>10.94&&z<13;
+   if(s<317.5)return z>=8.21&&z<15.91;
+   // Go around the retaining wall and do not cut through a stair rail.
+   return z>11.81&&(s<328.16||z>15.4)
+ }
+ if(z<26.2||z<26.51&&gate>=1.52)return false;
+ if(s>263.3&&s<406.7){
+   // Shop stairs begin at 29.515. Keep the covered market open between
+   // its two front posts, not through the posts or the bench at the back.
+   if(s>321&&s<369)return z<30.18||abs(dx)<3.05&&z<32.49;
+   return z<29.72
+ }
+ // Stop short of the forest or the pool. The timber pier is connected
+ // by its three stone steps rather than the whole edge of the platform.
+ if(s>573.96&&s<621.8)return z<31.36;
+ if(s>=572.4&&s<=573.96)return z>29.54&&z<30.82;
+ return s>566.8&&s<572.4&&z>29.41&&z<32.64
+}
+
+// Short timber wayposts on the verge, outside the walkable ground. Local
+// +x is the reader's right. At the station wall that is increasing s;
+// opposite the passage and the forest crossing it is decreasing s.
+function pathSigns(scene){
+ const sea='#146378',garden='#23634f',rail='#86412b';
+ const signs=[
+   [325.78,11.54,1,[['街角花园',-1,garden],['白沙海岸',-1,sea],['过街·あおい書店',1,rail]]],
+   [212.13,16.43,-1,[['白沙海岸',1,sea],['街角花园',-1,garden],['凪ノ浦站',-1,rail]]],
+   [598.92,31.96,-1,[['双瀑观景台',1,sea],['森ノ浜站',-1,rail]]]
+ ];
+ const rows=signs.flatMap(p=>p[3]);
+ const ink=Sh(c=>{
+   c.textBaseline='middle';c.textAlign='center';c.lineCap=c.lineJoin='round';
+   rows.forEach(([label,dir,color],i)=>{
+     c.save();c.translate(256,64+i*128);
+     c.fillStyle=color;c.fillRect(-256,-64,512,128);
+     c.strokeStyle=c.fillStyle='#ffedc1';c.lineWidth=3;c.strokeRect(-245,-54,490,108);
+     c.font='bold 77px sans-serif';c.fillText(label,-44*dir,4,363);
+     c.scale(dir,1);c.lineWidth=11;c.beginPath();c.moveTo(157,0);c.lineTo(222,0);
+     c.moveTo(195,-26);c.lineTo(222,0);c.lineTo(195,26);c.stroke();c.restore()
+   })
+ },512,128*rows.length);
+ ink.transparent=false;ink.depthWrite=true;
+ let row=0;
+ for(const [s,z,facing,labels] of signs){
+   const post=new THREE.LOD(),b=new El(),wood=0x865235;
+   const top=labels.length===3?2.27:1.98;
+   for(const x of [-.86,.86]){
+     b.box(x,(top-.21)/2,0,.123,top+.21,.103,wood);
+     b.box(x,.184,0,.162,.51,.145,0x365953)
+   }
+   b.box(0,top,0,2.35,.092,.27,wood);
+   b.box(0,top+.063,0,2.39,.059,.286,0x2a615e);
+   labels.forEach((_,i)=>{
+     const h=top-.33-i*.547;
+     b.box(0,h,.095,2.24,.516,.082,wood);
+     b.quad([-1.09,h-.23,.139],[1.09,h-.23,.139],[1.09,h+.23,.139],[-1.09,h+.23,.139],0xffffff,ink);
+     const uv=b.map.get(ink).u;
+     for(let j=uv.length-7;j<uv.length;j+=2)uv[j]=1-(row+(uv[j]? .03:.97))/rows.length;
+     row++
+   });
+   post.position.copy(point(s,ground(s,z),z));
+   post.rotation.y=(facing<0?PI:0)-s/RAD;
+   post.addLevel(b.finish(post,'Waypost • '+s),0);
+   post.addLevel(new THREE.Group(),58,.1);
+   scene.add(post)
+ }
 }

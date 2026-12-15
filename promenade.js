@@ -9,6 +9,7 @@ function driveY(s){
 }
 function lanePoint(s,offset=0,lift=0){return point(s,driveY(s)+lift,driveZ(s)+offset)}
 const tailGlass=new THREE.MeshLambertMaterial({color:0xc5282b,emissive:0xff200e,emissiveIntensity:0});
+const taxiBay={half:1.32,start:16.65,middle:22.6,end:29.15};
 function ringRoad(scene,cars){
  const paint=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
  paint.onBeforeCompile=shader=>{
@@ -185,10 +186,99 @@ function driveLane(scene,van){
    for(const axle of axles)axle.rotation.z=spin%TAU;
    return {name:obj.name,world:body.position.toArray(),heading:heading.toArray(),s,speed,arc,length,lane,spin,approach}
  }
- return {...obj,motion}
+ // Visitors can pause on a crossing. Keep independent travelled distance
+ // for each driver, but leave the island timetable on its original clock.
+ const forecast=g=>({...locationAt(g),lane,length,speed});
+ // Every car has one independent, optional curb stop. Distances are lane
+ // metres to the centre of the car, not timetable seconds or rail s-values.
+ let last=null,late=0,pace=1,booking=null;
+ const standOff=4.5;
+ function request(gate){
+   if(booking||last===null)return false;
+   const origin=locationAt(last-late).arc;
+   const braking=(pace*speed)**2/10+1.15;
+   for(const mark of [331,349,601,619]){
+     if(gate!==undefined&&mark!==gate)continue;
+     // Measure the next forward stop, never reverse or brake sharply
+     // for a late hail; a nearby alternative crossing can still win.
+     let distance=(sign*(dist[mark*4]-origin)-standOff+2*length)%length;
+     // A car already yielding at this zebra can be hailed in place.
+     if(gate===mark&&pace===0&&min(distance,length-distance)<.001)distance=0;
+     else if(distance<braking)distance+=length;
+     if(!booking||distance<booking.distance)booking={gate:mark,distance}
+   }
+   return !!booking
+ }
+ function stop(){
+   if(!booking)return null;
+   const {gate,distance}=booking,ready=distance===0&&pace===0;
+   return {gate,distance,ready,eta:ready?0:Math.ceil(distance/speed+min(speed/10,sqrt(distance/3)))}
+ }
+ function advance(g,gate,locals,skip){
+   if(skip)return motion(g);
+   if(last===null||g<last){last=g;late=0;pace=1;booking=null}
+   const dt=g-last;
+   if(dt>0&&(gate||late>0||booking)){
+     const startTime=last-late,origin=locationAt(startTime).arc;
+     let room=booking?.distance??Infinity;
+     function reserve(s){
+       const range=sign*(dist[s*4]-origin);
+       // Car length <5.1 m; leave room for the whole zebra, not its centre.
+       room=min(room,max(0,(range<0?range+length:range)-standOff))
+     }
+     if(gate)reserve(gate);
+     // A delayed driver yields even when normally out of the islanders' way.
+     for(const pet of locals){
+       if(pet.z<17||pet.z>28.2)continue;
+       for(const s of [349,619])if(abs(pet.s-s)<1.4)reserve(s)
+     }
+     // Bound the braking step even through a very slow frame. Only the
+     // distance actually travelled advances a reservation past an earlier
+     // pedestrian crossing; a red light is never a boarding signal.
+     let remaining=dt;
+     for(let i=0;remaining>1e-9&&i<100;i++){
+       const step=i===99||room<=1e-8?remaining:min(remaining,.05);
+       const recover=1+min(.2,late*.42);
+       const next=min(recover,pace+step*.75);
+       // Follow the tangent of v²=2ad through the last braking step.
+       const braking=sqrt(10*room),end=max(0,braking-5*step);
+       const safe=end===0?room:(braking+end)*step*.5;
+       const spent=min(step*(pace+next)*.5,safe/speed,step+late);
+       pace=min(next,sqrt(10*max(0,room-speed*spent))/speed);
+       late=max(0,late+step-spent);
+       room=max(0,room-speed*spent);
+       if(booking){
+         booking.distance=max(0,booking.distance-speed*spent);
+         if(booking.distance<1e-7)booking.distance=0
+       }
+       if(room<1e-7)pace=0;
+       remaining-=step
+     }
+     if(late<.0001&&!booking){late=0;pace=1}
+   }
+   last=g;
+   const car=motion(g-late);
+   if(late||booking){
+     car.speed=speed*pace;
+     car.approach=locationAt(g-late+1.25*pace).s
+   }
+   return car
+ }
+ return {...obj,forecast,advance,request,stop,release(){booking=null},
+   snapshot:()=>({last,late,pace,booking:booking&&{...booking}}),
+   restore(v){({last,late,pace}=v);booking=v.booking?{...v.booking}:null}}
 }
 function traffic(scene){
  const cars=[driveLane(scene,true),driveLane(scene,false)];
  ringRoad(scene,cars);
- const advance=g=>cars.map(c=>c.motion(g));advance.sedan=cars[1].body;return advance
+ const advance=(g,gate,locals,skip)=>cars.map(c=>c.advance(g,gate,locals,skip));
+ advance.sedan=cars[1].body;
+ advance.van=cars[0].body;
+ advance.request=(i,gate)=>cars[i]?.request(gate)??false;
+ advance.stop=i=>cars[i]?.stop()??null;
+ advance.release=i=>cars[i]?.release();
+ advance.forecast=g=>cars.map(c=>c.forecast(g));
+ advance.snapshot=()=>cars.map(c=>c.snapshot());
+ advance.restore=values=>cars.forEach((c,i)=>c.restore(values[i]));
+ return advance
 }

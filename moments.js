@@ -151,26 +151,59 @@ function summerScenes(scene){
  fallray.rotation.set(0,-556/RAD,PI+.855,'YXZ');
 
  const bugs=particles(52,0xfdee89,144,0),mist=particles(97,0xffe9cf,2960,1);
- return g=>{
+ // Update poses on the journey clock, then deform only the pieces the
+ // current camera may see. Edge frames use the original geometry math.
+ const cone=new THREE.Frustum(),clip=new THREE.Matrix4();
+ const balloon=new THREE.Sphere(),lineBounds=new THREE.Box3();
+ let pendingTime=0,pendingReach=0,meshTime=NaN,meshReach=NaN,lineTime=NaN,lineReach=NaN;
+ function bendKite(t,extension){
+   for(let i=0;i<att.count;i++){
+     const x=rest[3*i],f=ss(x,1.5,8);
+     att.setXYZ(i,x,rest[3*i+1]+f*(1+.43*extension)*(.651*sin(x*1.5-t*5.31)-.17*max(0,x-6.94)),rest[3*i+2]+f*(.43+extension*.39)*sin(1.3*x-5.17*t))
+   }
+   att.needsUpdate=true;geom.computeVertexNormals();
+ }
+ function bendString(t,extension){
+   const p=tether.geometry.attributes.position;
+   for(let i=0;i<=16;i++){
+     delta.lerpVectors(anchor,kite.position,i/16);const sag=sin(i*PI/16);
+     delta.y-=(1.05+.61*extension)*sag;delta.z+=extension*sag*.67*sin(2.3*t-i*.11);
+     p.setXYZ(i,delta.x,delta.y,delta.z)
+   }
+   p.needsUpdate=true
+ }
+ function wind(g,extension=0){
+   pendingTime=g;pendingReach=extension;
    const n=nightUniform.value,t=g;
    bugs.material.uniforms.uSec.value=mist.material.uniforms.uSec.value=g;
    bugs.visible=n>.01;cape.visible=n>.01;
    cape.rotation.set(0,PI+.79*(g-102.7),-.041,'YXZ');
    fallray.material.uniforms.time.value=g;fallray.visible=n<.95;
-   kite.position.copy(point(188+1.34*sin(t*1.051),15.4+.689*sin(1.453*t),-25.1));
-   kite.rotation.set(.05*sin(t),-188/RAD+.091*sin(t),.21+sin(1.24*t)*.105);
-   for(let i=0;i<att.count;i++){
-     const x=rest[3*i],f=ss(x,1.5,8);
-     att.setXYZ(i,x,rest[3*i+1]+f*(.651*sin(x*1.5-t*5.31)-.17*max(0,x-6.94)),rest[3*i+2]+f*.43*sin(1.3*x-5.17*t))
-   }
-   att.needsUpdate=true;geom.computeVertexNormals();
-   const p=tether.geometry.attributes.position;
-   for(let i=0;i<=16;i++){
-     delta.lerpVectors(anchor,kite.position,i/16);delta.y-=1.05*sin(i*PI/16);
-     p.setXYZ(i,delta.x,delta.y,delta.z)
-   }
-   p.needsUpdate=true
+   kite.position.copy(point(188+1.34*sin(t*1.051),15.4+.689*sin(1.453*t)+extension*(2.8+.63*sin(t*2.01)),-25.1-extension*(10.4+.85*cos(t*1.51))));
+   kite.rotation.set(.05*sin(t),-188/RAD+.091*sin(t),.21+sin(1.24*t)*.105-.34*extension);
  }
+ wind.finish=camera=>{
+   clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+   cone.setFromProjectionMatrix(clip,camera.coordinateSystem,camera.reversedDepth);
+   // An enlarged rest sphere bounds the extended, swaying tail.
+   balloon.radius=geom.boundingSphere.radius+.2;
+   balloon.center.copy(geom.boundingSphere.center).applyQuaternion(kite.quaternion).add(kite.position);
+   kite.visible=cone.intersectsSphere(balloon);
+   // The line remains eligible when either endpoint is off screen.
+   lineBounds.min.copy(anchor).min(kite.position);
+   lineBounds.max.copy(anchor).max(kite.position);
+   lineBounds.expandByScalar(.12);
+   lineBounds.min.y-=1.05+.61*abs(pendingReach);
+   lineBounds.min.z-=.67*abs(pendingReach);lineBounds.max.z+=.67*abs(pendingReach);
+   tether.visible=cone.intersectsBox(lineBounds);
+   if(kite.visible&&(meshTime!==pendingTime||meshReach!==pendingReach)){
+     bendKite(pendingTime,pendingReach);meshTime=pendingTime;meshReach=pendingReach
+   }
+   if(tether.visible&&(lineTime!==pendingTime||lineReach!==pendingReach)){
+     bendString(pendingTime,pendingReach);lineTime=pendingTime;lineReach=pendingReach
+   }
+ };
+ return wind
 }
 function seasideAudio(ac,parent){
  let last=NaN,rel=NaN,bus=ac.createGain(),hold=0;
@@ -220,14 +253,39 @@ function seasideAudio(ac,parent){
  // Evaluate both real arc-length tables 1.25 s ahead. The threshold
  // follows every encounter, including those across a train-lap boundary.
  const relative=c=>wrapD(c[0].approach-c[1].approach+LEN/2)-LEN/2;
+ // A pair of platform speakers per stop. Use the closer one, never a
+ // summed pair; this keeps the old melody at its original level on board.
+ const speakers=STOPS.map(({s,arrival},i)=>({
+   points:[point(s-9,7.66,4.62),point(s+9,7.66,4.62)],
+   at:arrival+(i?.52:.43),chime:i?[659.25,493.88,587.33]:[587.33,739.99,880],
+   closing:arrival+7.88
+ }));
  const cue=(g,active,eye,cars)=>{
    const gap=relative(cars);
    if(active&&g>last&&g-last<2.1){
-     const hit=t=>Math.floor((g-t)/110)!==Math.floor((last-t)/110);
-     for(const [at,chime] of [[37.43,[587.33,739.99,880]],[81.52,[659.25,493.88,587.33]]]){
-       if(hit(at))chime.forEach((f,i)=>{
-          note(f,f,1.15,.112,'sine',i*.235);note(f*2.012,f*2,.52,.023,'sine',i*.235)
-       })
+     const hit=t=>Math.floor((g-t)/LAP)!==Math.floor((last-t)/LAP);
+     for(const {points,at,chime,closing} of speakers){
+       // The visitor boarding window ends at +7.41 s. The doors start
+       // sliding at +9 s. Discard stale cues following a stalled frame.
+       const arriving=hit(at),t=arriving?at:closing;
+       if(!arriving&&!hit(closing))continue;
+       const when=Math.floor((g-t)/LAP)*LAP+t;
+       if(g-when>(arriving?.88:.53))continue;
+       const distance=min(eye.distanceTo(points[0]),eye.distanceTo(points[1]));
+       const level=1-ss(distance,10,arriving?46:33);
+       if(level<.01)continue;
+       if(arriving){
+         chime.forEach((f,i)=>{
+           note(f,f,1.15,.112*level,'sine',i*.235);
+           note(f*2.012,f*2,.52,.023*level,'sine',i*.235)
+         });
+         log('arrival',when,.112*level,distance)
+       }else{
+         // A short, soft descending pair rather than a second tune.
+         note(987.77,987.77,.221,.056*level);
+         note(739.99,739.99,.291,.05*level,'sine',.245);
+         log('doors-closing',when,.056*level,distance)
+       }
      }
      let start=null;
      for(const [type,t,x,z,volume,rate] of [

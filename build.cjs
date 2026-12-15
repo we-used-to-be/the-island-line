@@ -10,8 +10,8 @@ const read = name => fs.readFileSync(path.join(__dirname, name), 'utf8');
 const sources = [
   'assets', 'ocean', 'island', 'footpaths', 'scenery', 'transfer',
   'promenade', 'visibility', 'events', 'moon', 'details', 'animals',
-  'locals', 'grove-data', 'plants', 'moments', 'packets', 'journal',
-  'film', 'controls'
+  'locals', 'grove-data', 'plants', 'moments', 'packets', 'journal', 'foldout',
+  'film', 'shore', 'seashells', 'ticket', 'postmark', 'shop-rain', 'visitor', 'weather', 'island-sound', 'controls'
 ];
 
 function renderPage() {

@@ -1,4 +1,15 @@
   var Re = (i) => document.getElementById(i), hn = Re("world"), Tl = Re("ui"), Rl = Re("error"), wl = [...document.querySelectorAll("nav button")], { clamp: Ve, lerp: ni, degToRad: Fg } = Ze, _i = B, qs = new URLSearchParams(location.search), wh = qs.has("at"), Ah = qs.has("qa"), Eh, Th;
+  // Some touch browsers re-hit-test synthetic clicks *after* pointerup.
+  // Do not let the gesture that revealed the toolbar press a hidden button.
+  let waking=false;
+  window.addEventListener('pointerdown',e=>{
+    waking=e.target===hn&&document.body.matches('.idle.resting.touring:not(.adjusting,.cinema,.screening)')
+  },true);
+  window.addEventListener('click',e=>{
+    if(waking&&e.detail>0){e.preventDefault();e.stopImmediatePropagation()}
+    waking=false
+  },true);
+  window.addEventListener('keydown',()=>{waking=false},true);
   function Ch() {
     wh || (document.body.classList.remove("idle"), clearTimeout(Th), Th = setTimeout(() => document.body.classList.add("idle"), 4800));
   }
@@ -30,7 +41,7 @@
       }
     }
     let r = t.createBufferSource(),clack=t.createBufferSource();clack.buffer=percussion;clack.loop=true;clack.connect(level);clack.start();
-    const cue=seasideAudio(t,e);return r.buffer = s, r.loop = true, r.connect(e), r.start(), { cue,ac: t, speed(a){level.gain.setTargetAtTime(a,t.currentTime,.12);clack.playbackRate.setTargetAtTime(.29+.71*a,t.currentTime,.16)},volume(a) {
+    const cue=seasideAudio(t,e),mixIn=islandSound(t,e,level,clack);return r.buffer = s, r.loop = true, r.connect(mixIn.sea), r.start(), { cue,ac: t, listen:mixIn.listen,volume(a) {
       e.gain.setTargetAtTime(a, t.currentTime, 0.16);
     } };
   }
@@ -168,7 +179,7 @@ function pilotController(){
  const inputs=()=>easy?[rotation.x,rotation.y,0,Number(rise.id!==null)-Number(sink.id!==null),0]:
                         [translation.x,translation.y,rotation.x,rotation.y,0];
  function clear(){
-    translation.reset();rotation.reset();rise.reset();sink.reset();
+    translation.reset();rotation.reset();rise.reset();sink.reset();visitor.clear();
     ht.clear();
     for(const id of st.keys())if(hn.hasPointerCapture(id))hn.releasePointerCapture(id);
     st.clear()
@@ -260,7 +271,52 @@ function pilotController(){
  Re('home').onclick=()=>{if(mode())J(3,false)};
  return {snapshot:()=>({pos:eye.clone(),yaw,pitch}),restore(f){eye.copy(f.pos);yaw=f.yaw;pitch=f.pitch;guard()},launch,clear,tick,shoot,move,eye,get inputs(){return inputs()},get easy(){return easy},padLabel,change,get heading(){return yaw+w},get pitch(){return pitch+T},get floor(){return floor(eye)}}
 }
+function touristAction(){
+  if(v!==6||film||!panel.hidden||book.visible||album.open||Tl.inert)return;
+  const result=visitor.action(g,w);
+  if(result){
+    if(result==='move')Qt();else b=true;
+    drone.clear();Jt();
+    if(result==='move'&&!visitor.busy&&!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      hn.animate?.([{opacity:.35},{opacity:1}],{duration:290,easing:'ease-out'})
+  }
+}
+postbox(a);
+const mail=railwayPost({
+  qa:Ah,photos:(...args)=>book.letterPhotos(...args),visiting:()=>!!returning||!!film,toast:Xs,before:beforeBook,after:afterBook,busy:Jt,
+  deliver:(...args)=>deliver(...args)
+});
+const shells=beachKeepsakes(a,route.shore);
+const fares=ticketDesk({
+  qa:Ah,away:()=>!!returning||!!film,deliver:(...args)=>deliver(...args),
+  scene:()=>({g,rain:weather.state.rain,night:phase,dusk})
+});
+const visitor=islandVisitor(route,touristAction,mail,()=>!!returning,()=>p,shells,fares);
 const drone=pilotController();
+const shopRain=buildShopRain(a);
+let weather;
+function prepareWeather(){
+  weather=islandWeather({
+    scene:a,refresh:()=>{b=true},
+    getSky:()=>({mode:cycle?'auto':targetNight?'night':targetDusk?'sunset':'day',seed:skySeed}),
+    setSky:mode=>skyMode(+(mode==='night'),+(mode==='sunset'),mode==='auto')
+  })
+}
+const meteor=buildMeteor(a);
+function draw(dt){
+  commitSize();Nt();
+  const resting=v===6&&!film&&!returning&&visitor.resting;
+  if(resting!==document.body.classList.contains('resting'))document.body.classList.toggle('resting',resting);
+  light(phase,g,route.center,dusk);route.finish(o);
+  weather.update({g,dt,now:performance.now(),camera:o,film:!!film||postcard,paused:p,quality:config.quality,night:phase,view:v,sheltered:v===6&&visitor.sheltered,hidden:Tl.inert});
+  route.mist(o,weather.state.rain,!!film||postcard||!!returning);
+  const roaming=v===6&&!film&&!postcard&&!returning;
+  route.shore.steps(g,roaming?visitor.state:null,weather.state.rain);
+  shells.update(g,o,roaming);
+  shopRain.update({g,dt,rain:weather.state.rain,night:phase,dusk,quality:config.quality,film:!!film,postcard:postcard||!!returning,camera:o});
+  meteor({g,camera:o,night:phase,rain:weather.state.rain,film:!!film,postcard:postcard||!!returning});
+  r.render(a,o)
+}
     const gear=Re('settings'),panel=Re('settingsPanel'),display=Re('fpsValue'),meter=Re('rateNote');
     const config={quality:'auto',cap:60,meter:'off',pilot:'easy',scale:'100',shadow:'on',meadow:'normal',surface:'natural'};
     const storeKey='beyond.the.blue.display.v6';
@@ -410,10 +466,11 @@ const drone=pilotController();
     }
     function seekFilm(t=0,playing=false,clean=true){
       if(t===null){endFilm(false);return}
-      if(album.open||book.visible||!Number.isFinite(t))return;
+      if(mail.open||album.open||book.visible||!Number.isFinite(t))return;
       if(!film){
         drone.clear();if(!panel.hidden)showPanel(false);
-        film={start:performance.now(),ride:{g,p,v,phase,dusk,N,Ft,lastTune,qt,y,framed,hidden:Tl.inert},time:0};
+        visitor.cancel(false);
+        film={start:performance.now(),ride:{g,p,v,phase,dusk,N,Ft,lastTune,qt,y,frameStyle,hidden:Tl.inert},time:0};
         document.body.classList.add('screening');
         Tl.inert=true;document.activeElement?.blur?.();
         if(!clean)ripple()
@@ -430,9 +487,9 @@ const drone=pilotController();
       const {start,ride}=film;
       film=null;filmHUD.hidden=true;
       document.body.classList.remove('screening');
-      drone.clear();({g,p,v,phase,dusk,N,Ft,y,framed}=ride);
+      drone.clear();({g,p,v,phase,dusk,N,Ft,y,frameStyle}=ride);
       lastTune=qt-(ride.qt-ride.lastTune);Tl.inert=ride.hidden;
-      Cl('audio',y,y?'关闭环境声':'开启海浪和铁轨声','M');
+      Cl('audio',y,y?'关闭环境声':'开启环境声','M');
       fromTime+=performance.now()-start;Vt=0;seeking=true;b=true;
       ct();lampUI();resetStats();Jt();Ch();
       if(fade)ripple()
@@ -471,7 +528,13 @@ const drone=pilotController();
 
     function Nt(){
       const pose=film&&shotAt(W);
-      nightUniform.value=phase;sunsetUniform.value=dusk;route.animate(g,pose?.heldStars);
+      nightUniform.value=phase;sunsetUniform.value=dusk;route.animate(g,pose?.heldStars,!!film,visitor.crossing(),postcard,v===6&&!film&&!returning?visitor.kite(g):0);
+      if(!film&&visitor.serviceCar()&&v===6){
+        Qt();drone.clear();Jt();Re('toast').classList.remove('show');
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches)
+          hn.animate?.([{opacity:.25},{opacity:1}],{duration:310,easing:'ease-out'})
+      }
+      if(v===6&&!film&&visitor.accept(g,w)){Qt();drone.clear()}
       const depthNear=pose?.near??.1;
       if(o.near!==depthNear){o.near=depthNear;o.updateProjectionMatrix()}
       if(!film)route.longLens(o,0);
@@ -483,35 +546,75 @@ const drone=pilotController();
         U.fromArray(inspection.eye);z.fromArray(inspection.aim);
         o.position.copy(U);o.lookAt(z);o.fov=inspection.fov;
         o.updateProjectionMatrix();o.updateMatrixWorld();route.flightHeight(U.y)
+      }else if(v===6){
+        const gaze=visitor.watch(g,w,T);if(gaze)[w,T]=gaze;
+        visitor.shoot(o,U,z,g,w,T,I,C);
+        if(visitor.car!==null)route.camera(o,U,z,5,g,A,C,W,w,T,I,_,false,postcard,visitor.car);
+        route.flightHeight(U.y)
       }else if(v===3){drone.shoot();route.flightHeight(U.y)}else route.camera(o,U,z,v,g,A,C,W,w,T,I,_,islandSeat,postcard);
       if(y){
-        m.speed(v===5?0:timeline(g).speed/10);
+        const live=!p&&!document.hidden&&!returning&&!film&&!postcard&&!mail.open&&!album.open&&!book.visible;
+        m.listen(U,route,g,v,visitor,!!film,postcard,live);
         m.cue(g,!p&&!document.hidden,U,route.traffic())
       }
-      l.target.position.copy(route.center);
+      l.target.position.copy(!film&&v===6?U:route.center);
       l.position.set(-.48,.63,-.61).normalize().multiplyScalar(76).add(l.target.position);
       l.target.updateMatrixWorld();
     }
     function Jt() {
-      const on=y&&!p&&!album.open&&!book.visible&&!document.hidden;
+      const on=y&&!p&&!mail.open&&!album.open&&!book.visible&&!document.hidden;
       m?.cue.anchor(g,route.traffic(),!on);
-      m?.volume(on ? v === 1||v===4 ? 0.68 : v===5?.26:.47 : 0);
+      m?.volume(on ? v === 1||v===4 ? 0.68 : (v===5||v===6&&visitor.car!==null) ? .26 : .47 : 0);
     }
 
     const album=Re('album'),frameSwitch=Re('photoFrame'),save=Re('photoSave'),print=Re('print');
     const card=document.createElement('canvas'),deliver=imageDelivery();
-    let photoBlob='',ticket=0,place='',moment='',framed=true,startedAt=0;
+    const photoFrames=['白边相框','无框原片','胶片相框'];
+    let photoBlob='',ticket=0,place='',moment='',frameStyle=0,startedAt=0;
     function discard(){
       Re('saveHint').textContent='';deliver(save,null);ticket++;if(photoBlob)URL.revokeObjectURL(photoBlob);photoBlob='';
       save.removeAttribute('href');save.setAttribute('aria-disabled','true')
     }
+
+    function filmEdge(c,width,height,left,top,foot,k){
+      const W=width+left*2,H=height+top+foot,x=left,y=top+height;
+      // Negative strip with two rows of daylight sprocket holes. All ink
+      // stays on the stock; no filtering, scaling or cropping the image.
+      c.fillStyle='#141a1c';c.fillRect(0,0,W,H);
+      c.fillStyle='#242a2b';c.fillRect(0,1,W,k*.012);c.fillRect(0,H-k*.012-1,W,k*.012);
+      c.strokeStyle='#564439';c.lineWidth=Math.max(1,k*.002);
+      c.strokeRect(x-k*.009,top-k*.009,width+k*.018,height+k*.018);
+      const count=Math.max(5,Math.floor(width/(k*.122)));
+      const spacing=width/count,ww=Math.min(spacing*.48,k*.061),hh=k*.029;
+      c.fillStyle='#e4cab3';c.beginPath();
+      for(let i=0;i<count;i++){
+        const slot=x+(i+.5)*spacing-ww/2;
+        c.roundRect(slot,top*.24,ww,hh,k*.007);
+        c.roundRect(slot,H-foot*.30,ww,hh,k*.007)
+      }
+      c.fill();
+      c.textBaseline='middle';
+      c.textAlign='left';c.fillStyle='#efc98e';
+      c.font='600 '+Math.max(9,k*.034)+'px Georgia,serif';
+      c.fillText('THE ISLAND LINE',x,y+foot*.24,width*.44);
+      c.fillStyle='#9af1e2';
+      c.font='600 '+Math.max(8,k*.023)+'px ui-monospace,monospace';
+      const serial=moment.replace(/\D/g,'').padStart(5,'0');
+      c.fillText('FILM  /  '+serial,x,y+foot*.48,width*.41);
+      c.textAlign='right';
+      c.fillStyle='#f4e9d4';c.font='500 '+Math.max(8,k*.032)+'px "Noto Sans CJK SC",sans-serif';
+      c.fillText(place,x+width,y+foot*.24,width*.50);
+      c.fillStyle='#c4a890';c.font=Math.max(8,k*.022)+'px ui-monospace,monospace';
+      c.fillText(moment,x+width,y+foot*.48,width*.49)
+    }
     function preview(){
       discard();const check=ticket;
-      const width=card.width,height=card.height,k=min(width,height),ed=framed?Math.ceil(.039*k):0;
-      const foot=framed?Math.ceil(.131*k):0;
-      print.width=width+2*ed;print.height=height+ed+foot;
+      const style=frameStyle,width=card.width,height=card.height,k=min(width,height);
+      const ed=Math.ceil(k*[.039,0,.054][style]),top=style===2?Math.ceil(.082*k):ed;
+      const foot=Math.ceil(k*[.131,0,.158][style]);
+      print.width=width+2*ed;print.height=height+top+foot;
       const c=print.getContext('2d',{alpha:false});
-      if(framed){
+      if(style===0){
         c.fillStyle='#fff9eb';c.fillRect(0,0,print.width,print.height);
         const y=height+ed+foot*.55;
         c.fillStyle='#863f33';c.beginPath();c.arc(ed+.024*k,y,.021*k,0,TAU);c.fill();
@@ -522,28 +625,31 @@ const drone=pilotController();
         c.fillText(place,ed+width,y-.017*k,width*.375);
         c.fillStyle='#9e6956';c.font=k*.023+'px Georgia,serif';
         c.fillText(moment,ed+width,y+.024*k,width*.37)
-      }
-      c.drawImage(card,ed,ed);
-      frameSwitch.setAttribute('aria-pressed',String(framed));frameSwitch.textContent=framed?'相框 ✓':'加相框';
+      }else if(style===2)filmEdge(c,width,height,ed,top,foot,k);
+      c.drawImage(card,ed,top);
+      frameSwitch.setAttribute('aria-pressed',String(style!==1));
+      frameSwitch.textContent=photoFrames[style];
+      frameSwitch.setAttribute('aria-label','当前：'+photoFrames[style]+'，切换至'+photoFrames[(style+1)%photoFrames.length]);
       save.textContent='正在冲印';
       print.toBlob(blob=>{
         if(ticket!==check||!album.open)return;
         if(!blob){save.textContent='生成失败';return}
         photoBlob=URL.createObjectURL(blob);save.href=photoBlob;
-        save.download='The-Island-Line-'+(film?'海岛一日-':'')+moment.replace(/[^0-9]/g,'')+(framed?'-Postcard':'')+'.png';
+        save.download='The-Island-Line-'+(film?'海岛一日-':'')+moment.replace(/[^0-9]/g,'')+['-Postcard','','-Film-Frame'][style]+'.png';
         save.removeAttribute('aria-disabled');save.textContent='保存照片';deliver(save,blob,s=>Re('saveHint').textContent=s)
       },'image/png')
     }
     Re('photo').onclick=()=>{
-      if(album.open||book.visible)return;
+      if(mail.open||album.open||book.visible)return;
       if(!panel.hidden)showPanel(false);
       drone.clear();startedAt=performance.now();
       // Submit and copy during this same task, before the compositing step
       // discards the WebGL backbuffer. DOM controls never enter the print.
-      commitSize();Nt();light(phase,g,route.center,dusk);route.finish(o);r.render(a,o);
+      draw(0);
       card.width=hn.width;card.height=hn.height;
       card.getContext('2d',{alpha:false}).drawImage(hn,0,0);
-      const disp=phase>.5?'星夜':dusk>.5?'夕照':'晴昼';
+      const sky=weather.state.kind;
+      const disp=sky==='rain'?'阵雨':phase>.5?'星夜':dusk>.5?'夕照':'晴昼';
       const {d:km,station}=timeline(g);
       place=(v===3?'沿线 · ':'')+book.place()+' · '+disp;
       moment='LAP '+String(Math.floor(g/110)+1).padStart(2,'0')+'   /   '+String(Math.floor(g/60)).padStart(2,'0')+':'+String(Math.floor(g%60)).padStart(2,'0')+'.'+Math.floor(g*10+1e-7)%10;
@@ -554,7 +660,7 @@ const drone=pilotController();
       }else book.captured(card,place,moment);
       album.showModal();preview();Jt()
     };
-    frameSwitch.onclick=()=>{framed=!framed;preview()};
+    frameSwitch.onclick=()=>{frameStyle=(frameStyle+1)%photoFrames.length;preview()};
     Re('photoClose').onclick=()=>{if(book.canLeave())album.close()};
     album.oncancel=e=>{if(!book.canLeave())e.preventDefault()};
     album.addEventListener('close',()=>{
@@ -574,20 +680,23 @@ const drone=pilotController();
       Vt=0;b=true;drone.clear();resetStats();Jt();Ch()
     }
     function takeTrip(t,view){
-      if(!returning)returning={g,p,v,w,T,I,islandSeat,pan:_.clone(),A,flight:drone.snapshot(),shiftLight,cycle,targetDusk,targetNight,phase,dusk,initial,previous,elapsed:archiveAt-fromTime};
+      if(!returning)returning={g,p,v,w,T,I,islandSeat,pan:_.clone(),A,flight:drone.snapshot(),tourist:visitor.snapshot(),shiftLight,cycle,targetDusk,targetNight,phase,dusk,initial,previous,elapsed:archiveAt-fromTime};
       postcard=false;g=t;A=g;if(cycle){[phase,dusk]=skyAt(t,true);initial=phase;previous=dusk;shiftLight=false;fromTime=-2000;lampUI()}J(view,false);postcard=true;et(true);Vt=0;b=true
     }
     function finishTrip(){
       if(!returning)return;
       const keep=returning;returning=null;g=keep.g;A=keep.A;
       islandSeat=keep.islandSeat;J(keep.v,false);w=keep.w;T=keep.T;I=keep.I;_.copy(keep.pan);
-      drone.restore(keep.flight);
+      drone.restore(keep.flight);visitor.restore(keep.tourist);
       ({shiftLight,cycle,targetDusk,targetNight,phase,dusk,initial,previous}=keep);
       fromTime=performance.now()-keep.elapsed;lampUI();
       et(keep.p);Vt=0;b=true
     }
+    islandFoldout(()=>v===6&&!returning&&!film?{
+      eye:o.position,mode:visitor.car!==null?'小汽车':visitor.aboard?'电车':visitor.busy?'车门旁':'漫步'
+    }:null,shells);
     const book=journeyBook({
-      deliver,time:()=>g,visiting:()=>!!returning,hidden:()=>Tl.inert,before:beforeBook,busy:Jt,after:afterBook,go:takeTrip,resume:finishTrip,
+      deliver,time:()=>v===6&&!film?visitor.photoTime(g):g,visiting:()=>!!returning,hidden:()=>Tl.inert,before:beforeBook,busy:Jt,after:afterBook,go:takeTrip,resume:finishTrip,
       open(image,row){
         drone.clear();startedAt=performance.now();
         card.width=image.width;card.height=image.height;card.getContext('2d',{alpha:false}).drawImage(image,0,0);
@@ -616,9 +725,13 @@ function Qt() {
     }
     function J(Q, it = true) {
       leavePostcard();
+      visitor.cancel();
       if(!panel.hidden)showPanel(false);drone.clear();v=Q;Qt();document.body.classList.toggle("flying",v===3);
+      document.body.classList.toggle('touring',v===6);
+      if(v===6&&visitor.enter(g,false)&&innerWidth<innerHeight)w=.27;
       seatLabel();if(v===3)drone.launch();
        v === 2 && it && (A = 0), document.activeElement.matches("button") && document.activeElement !== wl[Q] && document.activeElement.blur(), wl.forEach((wt, ut) => wt.setAttribute("aria-pressed", ut === Q)), Jt(), it && v === 3 ? Xs(matchMedia("(pointer:coarse)").matches ? drone.padLabel() : "WASD 飞行 · 拖动转向 · Q 降 E 升 · Shift 加速 · R 复位") : it && v === 1 ? Xs("拖动环顾 · 缩放远眺") : Re("toast").classList.remove("show");
+      if(it&&v===6&&visitor.car===null)Xs(touchDisplay.matches?'左杆漫步 · 推出外圈快走 · 拖动环顾':'WASD 漫步 · E 互动 · 斑马线旁可搭车 · R 回站')
     }
     function et(Q) {
       if(!Q)leavePostcard();
@@ -629,17 +742,28 @@ function Qt() {
     }
     function Ut(Q, it) {
       let wt = 2.4 / Math.max(320, innerHeight);
+      if(v===6&&visitor.busy)return;
+      if(v===6&&visitor.car===null){if(Q||it)visitor.releaseLook();w+=Q*wt;T=clamp(T-it*wt,-1.16,1.14);b=true;return}
       if(v===3){w+=Q*wt*.81;T=clamp(T-it*wt*.79,-1.528-(drone.pitch-T),1.43-(drone.pitch-T));b=true;return}
       (Q || it) && (w -= Q * wt, T += (v === 1 || v>=4 ? it : -it) * wt, v === 1 || v>=4 ? (w = Ve(w, -3.14159, 3.14159), T = Ve(T, -0.7, 0.65)) : (w = Ve(w, -0.88, 0.85), T = Ve(T, -0.8, 0.15)), b = true);
     }
     function At(Q) {
+      if(v===6)visitor.releaseLook();
       I = Ve(I * Q, v === 3 ? 0.36 : v === 1 ? 0.42 : 0.56, v === 3 ? 1.39 : 1.75), b = true;
     }
     function Tt(Q, it, wt, dt) {
       if(v!==3 || !(Q||it||wt))return;
       drone.move(Q,it,wt,dt);_.copy(drone.eye);b=true;
     }
-    function se(Q) {
+    function se(Q,elapsed) {
+      if(visitor.busy){visitor.step(Q,ht,w,elapsed);b=true;return}
+      if(v===6&&visitor.car===null){
+        const turn=ht.has('ArrowRight')-ht.has('ArrowLeft'),tilt=ht.has('ArrowUp')-ht.has('ArrowDown');
+        if(turn||tilt){w+=turn*Q*1.78;T=clamp(T+tilt*Q*1.18,-1.16,1.14);b=true}
+        if(visitor.step(Q,ht,w,elapsed))b=true;
+        return
+      }
+      if(v!==6&&!p)visitor.leaveRoad(Q);
       if(v===3){drone.tick(Q);return}
       if (!ht.size || ![...ht].some((ut) => ut.startsWith("Arrow") || /^Key[WASDQE]$/.test(ut))) return;
       let it = Q * (ht.has("ShiftLeft") ? 85 : 32), wt = (ut, E) => Number(ht.has(ut)) - Number(ht.has(E));
@@ -647,7 +771,7 @@ function Qt() {
     }
     wl.forEach((Q, it) => Q.onclick = () => J(it)), Re("pause").onclick = () => et(!p), Re("audio").onclick = async () => {
       try {
-        m ?? (m = Og()), await m.ac.resume(), y = !y, Jt(), Cl("audio", y, y ? "关闭环境声" : "开启海浪和铁轨声", "M"), y && p && Xs("继续旅程时响起环境声");
+        m ?? (m = Og()), await m.ac.resume(), y = !y, Jt(), Cl("audio", y, y ? "关闭环境声" : "开启环境声", "M"), y && p && Xs("继续旅程时响起环境声");
       } catch {
         Xs("此浏览器不支持环境声");
       }
@@ -660,16 +784,20 @@ function Qt() {
         Xs("请在浏览器菜单中选择全屏");
       }
     }, document.addEventListener("fullscreenchange", () => Cl("full", !!document.fullscreenElement, document.fullscreenElement ? "退出全屏" : "全屏", "F")), window.addEventListener("keydown", (Q) => {
-      if(album.open||book.visible)return;
+      if(mail.open||album.open||book.visible)return;
       if(film||Q.code==='KeyV'){filmKeys(Q);return}
       if(Q.target===openFilm&&(Q.code==='Space'||Q.code==='Enter'))return;
       if(!Q.repeat&&Q.code==='KeyJ'&&!Q.ctrlKey&&!Q.altKey&&!Q.metaKey){Q.preventDefault();nt(false);book.open();return}
-      if([Re('pilotSwap'),Re('folio'),Re('resumeRide'),Re('seatSwap')].includes(Q.target)&&Q.code==='Space')return;
+      if([Re('walkAction'),Re('pilotSwap'),Re('folio'),Re('resumeRide'),Re('seatSwap')].includes(Q.target)&&Q.code==='Space')return;
       if((Q.target===Re('photo')||Q.target===Re('sunset'))&&Q.code==='Space')return;
       if(!panel.hidden&&Q.code==='Escape'){Q.preventDefault();showPanel(false,true);return}
       if(((Q.target instanceof Node&&panel.contains(Q.target))||Q.target===gear)&&['Space','Enter'].includes(Q.code))return;
       if(!panel.hidden&&/^(Arrow|Key[WASDQER])/.test(Q.code))return;
-      Q.ctrlKey || Q.metaKey || Q.altKey || ((Q.code === "Space" || Q.code.startsWith("Arrow")) && Q.preventDefault(), ht.add(Q.code), !Q.repeat && (/^Digit[1-6]$/.test(Q.code) ? J(Number(Q.code.at(-1)) - 1) : Q.code === "Space" ? et(!p) : Q.code === "KeyB" && v===1 ? Re("seatSwap").click() : Q.code === "KeyH" ? nt(!Tl.inert) : Q.code === "KeyR" ? J(v) : Q.code === "KeyF" && !Re("full").hidden ? Re("full").click() : Q.code === "KeyC" ? Re("cycle").click() : Q.code === "KeyL" ? Re("sunset").click() : Q.code === "KeyP" ? Re("photo").click() : Q.code === "KeyN" ? Re("night").click() : Q.code === "KeyM" ? Re("audio").click() : Q.code === "Escape" ? nt(false) : Q.code === "Equal" ? At(0.9) : Q.code === "Minus" && At(1.1)));
+      if(v===6&&!Q.repeat&&!Q.ctrlKey&&!Q.metaKey&&!Q.altKey){
+        if(Q.code==='KeyE'){touristAction();return}
+        if(Q.code==='KeyR'&&!visitor.aboard&&visitor.car===null&&!visitor.busy){drone.clear();visitor.enter(g,true);Qt();if(innerWidth<innerHeight)w=.27;return}
+      }
+      Q.ctrlKey || Q.metaKey || Q.altKey || ((Q.code === "Space" || Q.code.startsWith("Arrow")) && Q.preventDefault(), ht.add(Q.code), !Q.repeat && (/^Digit[1-7]$/.test(Q.code) ? J(Number(Q.code.at(-1)) - 1) : Q.code === "Space" ? et(!p) : Q.code === "KeyB" && v===1 ? Re("seatSwap").click() : Q.code === "KeyH" ? nt(!Tl.inert) : Q.code === "KeyR" ? J(v) : Q.code === "KeyF" && !Re("full").hidden ? Re("full").click() : Q.code === "KeyC" ? Re("cycle").click() : Q.code === "KeyL" ? Re("sunset").click() : Q.code === "KeyP" ? Re("photo").click() : Q.code === "KeyN" ? Re("night").click() : Q.code === "KeyM" ? Re("audio").click() : Q.code === "Escape" ? nt(false) : Q.code === "Equal" ? At(0.9) : Q.code === "Minus" && At(1.1)));
     }), window.addEventListener("keyup", (Q) => ht.delete(Q.code)), window.addEventListener("blur", () => {
       drone.clear();
     }), hn.oncontextmenu = (Q) => Q.preventDefault(), hn.addEventListener("wheel", (Q) => {
@@ -701,17 +829,17 @@ function Qt() {
       Q.preventDefault(), ae = true, Il("画面暂时中断，正在恢复…");
     }), hn.addEventListener("webglcontextrestored", () => {
       ae = false, b = true, Vt = 0, Rl.hidden = true, document.body.classList.remove("loading");
-    }), initOptions(), J(Ve(parseInt(qs.get("view"), 10) || 1, 1, 6) - 1, false), et(p), nt(qs.has("clean")), Ah && (window.blue = { channel:river,streamAt:streamBed,paths:{nodes:walks.nodes,edges:walks.edges,bridge:subway},
+    }), initOptions(), prepareWeather(), J(Ve(parseInt(qs.get("view"), 10) || 1, 1, 7) - 1, false), et(p), nt(qs.has("clean")), Ah && (window.blue = { channel:river,streamAt:streamBed,paths:{nodes:walks.nodes,edges:walks.edges,bridge:subway},
     seekFilm,filmPose,inspect(eye,aim,fov=44){inspection=eye?{eye:[...eye],aim:[...aim],fov}:null;b=true;nextDue=0},
     get state() {
-      return { t: g, cycle,sky:{...skyClock(g),postcard:cycle&&postcard},journal:book.info,night:phase,sunset:dusk, ...route.info(),film:film?{active:true,time:film.time,phase:film.pose.phase,duration:FILM_DURATION,g,doorX:film.pose.doorX}:{active:false},...(film?{cameraMode:'film'}:{}),seat:islandSeat?"island":"sea", ...(v===3?{cameraMode:"flight"}:{}),view: v, frames: qt, paused: p, audio: y,soundEvents:m?.cue.history||[], flight:v===3?{mode:config.pilot,heading:drone.heading,tilt:drone.pitch,groundLimit:drone.floor,inputs:drone.inputs}:null, yaw: w, pitch: T, zoom: I, pan: _.toArray(), eye: U.toArray(), aim: z.toArray(), fov: o.fov, draws: r.info.render.calls, triangles: r.info.render.triangles, quality: N, display:{...frameBudget,actualShadow:config.shadow==='on'?u.map?.width||0:0}, meadow:{...route.meadow}, settings:{...config},fps,pixels:[hn.width,hn.height] };
+      return { t: g, cycle,sky:{...skyClock(g),postcard:cycle&&postcard},journal:book.info,souvenirTicket:fares.data,shells:shells.found,mail:mail.state,night:phase,sunset:dusk, ...route.info(),weather:weather.state,...(v===6?{cameraMode:'visitor',visitor:visitor.state}:{}),film:film?{active:true,time:film.time,phase:film.pose.phase,duration:FILM_DURATION,g,doorX:film.pose.doorX}:{active:false},...(film?{cameraMode:'film'}:{}),seat:islandSeat?"island":"sea", ...(v===3?{cameraMode:"flight"}:{}),view: v, frames: qt, paused: p, audio: y,soundEvents:m?.cue.history||[], flight:v===3?{mode:config.pilot,heading:drone.heading,tilt:drone.pitch,groundLimit:drone.floor,inputs:drone.inputs}:null, yaw: w, pitch: T, zoom: I, pan: _.toArray(), eye: U.toArray(), aim: z.toArray(), fov: o.fov, draws: r.info.render.calls, triangles: r.info.render.triangles, quality: N, display:{...frameBudget,actualShadow:config.shadow==='on'?u.map?.width||0:0}, meadow:{...route.meadow}, settings:{...config},fps,pixels:[hn.width,hn.height] };
     }, scene: a, camera: o, renderer: r, seek(Q) {
       if(film)endFilm(false);postcard=false;et(true), A = g = Q, b = true,seeking=true;
     } });
     if(Ah&&qs.has('film'))seekFilm(Number(qs.get('film')));
     function R(Q) {
       requestAnimationFrame(R);
-      if(ae||document.hidden||book.visible||album.open){Vt=0;nextDue=0;return}
+      if(ae||document.hidden||mail.open||book.visible||album.open){Vt=0;nextDue=0;return}
       const interval=config.cap?1000/config.cap:0;
       // Skip the GPU pass, not the journey time; keep cadence on 90/120/144 Hz displays.
       if(interval&&Q+.55<nextDue&&!seeking)return;
@@ -726,7 +854,7 @@ function Qt() {
         }
         if(film&&Math.floor(film.time)!==Math.floor(film.time-it))filmButtons()
       }else{
-      se(min(.1,it));
+      se(min(.1,it),it);
       if(!p){g+=it;A+=it}
       if(!p||b||shiftLight||(!cycle&&(phase!==targetNight||dusk!==targetDusk))){
         const [n,e]=cycle?skyAt(g,postcard):[targetNight,targetDusk],alpha=ss(Q-fromTime,0,940);
@@ -738,7 +866,7 @@ function Qt() {
       }
       }
       if(p&&!b)return;if(!film)book.tick(p||wasFilm?0:it);
-      commitSize();Nt();light(phase,g,route.center,dusk);route.finish(o);r.render(a,o);
+      draw(it);
       qt++;b=false;record(performance.now());
       if(!S){S=true;document.body.classList.remove("loading");Ch();Vt=0}
       if(!p&&!Ah&&config.quality==='auto'&&qt-lastTune>(touchDisplay.matches?24:8)){
@@ -774,4 +902,3 @@ function Qt() {
   } catch (i) {
     Il("画面初始化失败，请使用支持 WebGL 2 的新版浏览器。"), console.error(i);
   }
-
